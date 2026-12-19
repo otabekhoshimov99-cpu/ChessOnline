@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/style.css?v=9">
+  <link rel="stylesheet" href="/assets/style.css?v=10">
   <link rel="stylesheet" href="/assets/signature-ui.css?v=5">
   <link rel="stylesheet" href="/assets/royal-arena.css?v=7">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -176,7 +176,8 @@
           <div class="player-strip opponent-strip" id="opponentStrip"><div class="player-avatar" id="opponentAvatar">♟</div><div class="player-details"><strong id="opponentName">Ожидаем соперника</strong><small id="opponentMeta">ОЖИДАЕМ ПОДКЛЮЧЕНИЯ...</small></div><div class="clock-chip" id="opponentClock">10:00</div><span class="player-color-dot black-dot"></span></div>
           <div class="board-wrap" id="boardWrap"><div class="board-coordinate left-coordinates" id="leftCoords"></div><div class="chessboard" id="chessboard" role="grid" aria-label="Шахматная доска"></div><div class="board-coordinate bottom-coordinates" id="bottomCoords"></div></div>
           <div class="player-strip self-strip"><div class="player-avatar self-avatar" id="myAvatar">♙</div><div class="player-details"><strong id="myName">Ты</strong><small id="myMeta">БЕЛЫЕ ФИГУРЫ</small></div><div class="clock-chip" id="myClock">10:00</div><span class="player-color-dot white-dot"></span></div>
-          <div class="captured-tray" id="capturedTray" aria-live="polite" aria-label="Взятые фигуры"><span class="captured-title">ВЗЯТО У СОПЕРНИКА</span><div class="captured-items" id="capturedItems"><span class="captured-empty">Пока ничего не взято</span></div></div>
+          <div class="captured-tray" id="capturedTray" aria-live="polite" aria-label="Твои захваты"><span class="captured-title">ТВОИ ЗАХВАТЫ</span><div class="captured-items" id="capturedItems"><span class="captured-empty">Пока ничего не взято</span></div></div>
+          <div class="captured-tray opponent-captured-tray" id="opponentCapturedTray" aria-live="polite" aria-label="Захваты соперника"><span class="captured-title">ЗАХВАТЫ СОПЕРНИКА</span><div class="captured-items" id="opponentCapturedItems"><span class="captured-empty">Пока ничего не взято</span></div></div>
           <div class="reaction-bar" id="reactionBar"><span class="reaction-label">РЕАКЦИИ</span><button data-emoji="👍">👍</button><button data-emoji="🔥">🔥</button><button data-emoji="👏">👏</button><button data-emoji="😂">😂</button><button data-emoji="😮">😮</button><button data-emoji="🤔">🤔</button><button data-emoji="❤️">❤️</button><button data-emoji="😎">😎</button></div>
         </section>
         <aside class="game-side-panel">
@@ -240,6 +241,6 @@
       </div>
     </div>
   </main>
-  <script src="/assets/app.js?v=9"></script>
+  <script src="/assets/app.js?v=10"></script>
 </body>
 </html>

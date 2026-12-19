@@ -1716,3 +1716,18 @@ body { background: radial-gradient(ellipse at 50% -12%,rgba(54,79,119,.48),trans
   .captured-token img { width:16px;height:16px; }
   .captured-title { font-size:5px; }
 }
+
+
+/* v6.8: show both players' captured pieces and respect Telegram's live viewport. */
+.opponent-captured-tray { margin-top:5px; border-color:rgba(120,168,225,.20); }
+.opponent-captured-tray .captured-title { color:#91a9c8; }
+#appShell { min-height:var(--app-height,100dvh); padding-top:max(16px,env(safe-area-inset-top),var(--telegram-safe-top,0px)); padding-left:max(15px,env(safe-area-inset-left),var(--telegram-safe-left,0px)); padding-right:max(15px,env(safe-area-inset-right),var(--telegram-safe-right,0px)); }
+.reference-bottom-nav { bottom:max(5px,env(safe-area-inset-bottom),var(--telegram-safe-bottom,0px)); }
+.toast { bottom:calc(94px + max(env(safe-area-inset-bottom),var(--telegram-safe-bottom,0px))); }
+@media (max-width:760px) { .opponent-captured-tray { gap:7px; padding:4px 7px; min-height:29px; } }
+
+
+/* v6.8 desktop: use the full Telegram window instead of a narrow centered shell. */
+@media (min-width:761px) {
+  #appShell { width:100%; max-width:none; }
+}

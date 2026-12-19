@@ -41,10 +41,12 @@
   function expandTelegram() {
     if (!tg) return;
     try { tg.ready(); tg.expand(); } catch (_) {}
+    // Newer Telegram clients expose fullscreen expansion; older clients safely keep expand().
+    try { if (typeof tg.requestFullscreen === 'function' && tg.isFullscreen !== true) tg.requestFullscreen(); } catch (_) {}
     try { tg.setHeaderColor?.('#080e1b'); tg.setBackgroundColor?.('#080e1b'); } catch (_) {}
   }
   function updateViewportClass() {
-    const viewportHeight = Number(tg?.viewportHeight) || window.visualViewport?.height || window.innerHeight;
+    const viewportHeight = Number(tg?.viewportHeight || tg?.viewportStableHeight) || window.visualViewport?.height || window.innerHeight;
     const root = document.documentElement;
     root.style.setProperty('--app-height', `${viewportHeight}px`);
 
@@ -63,6 +65,7 @@
     tg.onEvent('viewportChanged', updateViewportClass);
     tg.onEvent('safeAreaChanged', updateViewportClass);
     tg.onEvent('contentSafeAreaChanged', updateViewportClass);
+    tg.onEvent('fullscreenChanged', updateViewportClass);
   }
   window.addEventListener('resize', updateViewportClass);
   window.visualViewport?.addEventListener('resize', updateViewportClass);
@@ -533,7 +536,7 @@
     showToast(isMine ? `Ты отправил ${emoji}` : `${senderName} отправил ${emoji}`);
   }
   let captureTrayGameId = '';
-  let captureTrayKey = '';
+  let captureTrayKeys = {};
 
   function capturedPiecesForPlayer(history, myColor) {
     const board = parseFenPieces('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
@@ -573,29 +576,36 @@
   }
 
   function renderCapturedTray(state) {
-    const tray = $('capturedTray');
-    const items = $('capturedItems');
-    if (!tray || !items || !state) return;
-    const counts = capturedPiecesForPlayer(state.history || [], state.my_color || 'white');
+    if (!state) return;
+    const myColor = state.my_color || 'white';
+    const opponentColor = myColor === 'white' ? 'black' : 'white';
     const order = ['q','r','b','n','p'];
-    const key = order.map(kind => counts[kind]).join(':');
+    const labels = {q:'ферзь',r:'ладья',b:'слон',n:'конь',p:'пешка'};
+    const trays = [
+      { tray: $('capturedTray'), items: $('capturedItems'), color: opponentColor, counts: capturedPiecesForPlayer(state.history || [], myColor), keyName: 'mine' },
+      { tray: $('opponentCapturedTray'), items: $('opponentCapturedItems'), color: myColor, counts: capturedPiecesForPlayer(state.history || [], opponentColor), keyName: 'opponent' },
+    ];
     if (captureTrayGameId !== state.game_id) {
       captureTrayGameId = state.game_id;
-      captureTrayKey = key;
-    } else if (captureTrayKey !== key) {
-      tray.classList.remove('capture-added');
-      void tray.offsetWidth;
-      tray.classList.add('capture-added');
-      setTimeout(() => tray.classList.remove('capture-added'), 650);
-      captureTrayKey = key;
+      captureTrayKeys = {};
     }
-    const opponentPieceColor = state.my_color === 'white' ? 'black' : 'white';
-    const labels = {q:'ферзь',r:'ладья',b:'слон',n:'конь',p:'пешка'};
-    const fragments = order.filter(kind => counts[kind] > 0).map(kind =>
-      `<span class="captured-token" title="${labels[kind]}: ${counts[kind]}"><img src="/assets/pieces/${opponentPieceColor}-${kind}.png" alt="${labels[kind]}"><b>×${counts[kind]}</b></span>`
-    );
-    items.innerHTML = fragments.length ? fragments.join('') : '<span class="captured-empty">Пока ничего не взято</span>';
-    tray.setAttribute('aria-label', `Взято фигур: ${order.reduce((sum, kind) => sum + counts[kind], 0)}`);
+    for (const entry of trays) {
+      if (!entry.tray || !entry.items) continue;
+      const key = order.map(kind => entry.counts[kind]).join(':');
+      if (captureTrayKeys[entry.keyName] !== undefined && captureTrayKeys[entry.keyName] !== key) {
+        entry.tray.classList.remove('capture-added');
+        void entry.tray.offsetWidth;
+        entry.tray.classList.add('capture-added');
+        setTimeout(() => entry.tray.classList.remove('capture-added'), 650);
+      }
+      captureTrayKeys[entry.keyName] = key;
+      const fragments = order.filter(kind => entry.counts[kind] > 0).map(kind =>
+        `<span class="captured-token" title="${labels[kind]}: ${entry.counts[kind]}"><img src="/assets/pieces/${entry.color}-${kind}.png" alt="${labels[kind]}"><b>×${entry.counts[kind]}</b></span>`
+      );
+      entry.items.innerHTML = fragments.length ? fragments.join('') : '<span class="captured-empty">Пока ничего не взято</span>';
+      const total = order.reduce((sum, kind) => sum + entry.counts[kind], 0);
+      entry.tray.setAttribute('aria-label', `${entry.keyName === 'mine' ? 'Твои захваты' : 'Захваты соперника'}: ${total}`);
+    }
   }
 
   function capturedPieceFromMove(previousFen, uci) {

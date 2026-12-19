@@ -272,3 +272,19 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     bottom: calc(4px + max(env(safe-area-inset-bottom, 0px), var(--telegram-safe-bottom, 0px))) !important;
   }
 }
+
+
+/* v6.7: keep application content below Telegram's native close/menu controls. */
+html.telegram-mini-app #appShell,
+body.telegram-mini-app #appShell {
+  padding-top: calc(86px + max(env(safe-area-inset-top, 0px), var(--telegram-safe-top, 0px), var(--app-viewport-top, 0px))) !important;
+}
+html.telegram-mini-app .topbar.redesigned-topbar,
+body.telegram-mini-app .topbar.redesigned-topbar { scroll-margin-top: 86px; }
+.opponent-captured-tray { margin-top: 4px; }
+@media (max-width:760px) {
+  html.telegram-mini-app #appShell,
+  body.telegram-mini-app #appShell {
+    padding-top: calc(82px + max(env(safe-area-inset-top, 0px), var(--telegram-safe-top, 0px), var(--app-viewport-top, 0px))) !important;
+  }
+}
