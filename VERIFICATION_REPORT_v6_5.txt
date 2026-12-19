@@ -1,0 +1,19 @@
+ChessOnline v6.5 verification report
+====================================
+
+PASS: Existing regression verification: 30/30 checks.
+PASS: v6.5 feature verification: 21/21 checks.
+PASS: Python syntax compilation: server.py and bot.py.
+PASS: JavaScript syntax check: node --check webapp/app.js.
+PASS: Browser-side captured-piece counter tests: pawn capture, queen capture,
+      en-passant capture, and correct separation of white/black player counts.
+PASS: Static asset integrity: all 12 black/white PNG piece files exist in
+      webapp/pieces and are served through the existing /assets mount.
+
+LIMITATION:
+The full self_check.py runtime test was not run in this build environment because
+python-chess is not installed here and network access did not allow installing it.
+The project requirements.txt already includes python-chess>=1.999, so Railway
+will install the dependency during deployment as in the existing project setup.
+
+No database file, .env file, BOT_TOKEN, or Railway secret was included in the ZIP.

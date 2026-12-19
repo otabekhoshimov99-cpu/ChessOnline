@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+  <meta name="theme-color" content="#080e1b">
+  <meta name="description" content="ChessOnline — шахматы с друзьями и игроками со всего мира в Telegram.">
+  <title>ChessOnline</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/style.css?v=9">
+  <link rel="stylesheet" href="/assets/signature-ui.css?v=5">
+  <link rel="stylesheet" href="/assets/royal-arena.css?v=7">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <main class="app-shell" id="appShell">
+    <header class="topbar redesigned-topbar">
+      <button class="brand-home-centered" id="brandHome" aria-label="На главную">
+        <span class="brand-emblem">♛</span>
+        <span class="brand-wordmark"><strong>ChessOnline</strong><small>ПОЛНОЦЕННАЯ ШАХМАТНАЯ ПЛАТФОРМА</small></span>
+      </button>
+      <div class="topbar-tools">
+        <div class="top-rating-pill"><span>♛</span><strong id="topRating">1200</strong><small>РЕЙТИНГ</small></div>
+        <div class="connection-pill" id="connectionPill" hidden><span class="connection-dot"></span><span id="connectionText">СОЕДИНЕНИЕ АКТИВНО</span></div>
+        <button class="profile-mini profile-mini-icon" id="openProfileTop" aria-label="Открыть профиль">
+          <span class="top-avatar frame-gold" id="topAvatar"><span id="topAvatarFallback">♙</span><img id="topAvatarImage" alt="" hidden></span>
+          <span id="welcomeName" class="visually-hidden">Игрок</span>
+        </button>
+        <button class="top-tool" data-nav="settings" aria-label="Настройки">⚙</button>
+        <span id="homeRank" hidden>БРОНЗА</span>
+      </div>
+    </header>
+
+    <section class="screen home-screen active" id="homeScreen">
+      <div class="home-welcome">
+        <div class="home-welcome-copy">
+          <span class="eyebrow">ТВОЯ ШАХМАТНАЯ АРЕНА</span>
+          <h1>Добро пожаловать,<br><em id="welcomeNameHome">Игрок</em></h1>
+        </div>
+        <div class="home-rank-badge" aria-label="Текущая лига">
+          <span class="rank-badge-crown">♛</span>
+          <strong id="leagueRank">Серебро</strong>
+          <div class="rank-badge-progress"><span id="leagueProgress"></span></div>
+          <div class="rank-badge-score"><b id="leagueCurrent">1200</b><i>/</i><small id="leagueNext">1400</small></div>
+        </div>
+      </div>
+
+      <section class="home-hero cinematic-hero" aria-label="Каждый ход имеет значение">
+        <div class="hero-copy">
+          <span class="eyebrow">СТРАТЕГИЯ · ХАРАКТЕР · ПОБЕДА</span>
+          <h2>Каждый ход<br>имеет значение</h2>
+          <p>Брось вызов сопернику или отточи мастерство за шахматной доской.</p>
+          <div class="hero-actions">
+            <button class="gold-button hero-play giant-play" id="heroPlayBtn"><span>♟</span><strong>Играть</strong><b>→</b></button>
+            <button class="hero-secondary-action" id="openModeSelectorBtn">Все режимы <span>↗</span></button>
+          </div>
+        </div>
+        <img src="/assets/chess-hero.webp" alt="Золотой король и два чёрных коня на шахматной доске" fetchpriority="high">
+        <div class="hero-image-vignette"></div>
+        <span class="hero-corner-crown" aria-hidden="true">♛</span>
+      </section>
+
+      <div class="section-title home-section-title">
+        <div><span class="eyebrow">ВЫБЕРИ РЕЖИМ</span><h2>Новая партия</h2></div>
+        <span class="home-section-sparkle" aria-hidden="true">✦</span>
+      </div>
+      <section class="home-mode-grid" aria-label="Режимы игры">
+        <button class="home-mode-card" id="homeOnlineBtn">
+          <span class="home-mode-icon online-mode-icon">♟♟</span><span class="mode-card-arrow">↗</span>
+          <strong>Играть онлайн</strong><small>Случайный соперник</small>
+        </button>
+        <button class="home-mode-card" id="homeFriendBtn">
+          <span class="home-mode-icon friend-mode-icon">♙</span><span class="mode-card-arrow">↗</span>
+          <strong>С другом</strong><small>Приглашение по ссылке</small>
+        </button>
+        <button class="home-mode-card bot-mode-card" id="homeBotBtn">
+          <span class="home-mode-icon bot-mode-icon">♛</span><span class="mode-card-arrow">↗</span>
+          <strong>С компьютером</strong><small>Новичок · Средний · Эксперт</small>
+        </button>
+        <button class="home-mode-card rating-mode-card" data-nav="leaders">
+          <span class="home-mode-icon rating-mode-icon">🏆</span><span class="mode-card-arrow">↗</span>
+          <strong>Мировой рейтинг</strong><small>Сравни свой результат с игроками</small>
+        </button>
+      </section>
+
+      <section class="home-time-card">
+        <div class="home-time-heading"><span class="eyebrow">КОНТРОЛЬ ВРЕМЕНИ</span><strong>Время на партию</strong></div>
+        <div class="time-pills" id="timePills">
+          <button data-time="1">1 мин</button><button data-time="3">3 мин</button><button data-time="5">5 мин</button><button data-time="10" class="selected">10 мин</button><button data-time="15">15 мин</button><button data-time="30">30 мин</button>
+        </div>
+      </section>
+
+      <section class="home-quick-links" aria-label="Быстрый доступ">
+        <button class="home-quick-card" data-nav="profile"><span class="quick-link-icon">♛</span><span><small>ТВОЙ ПУТЬ В CHESSONLINE</small><strong>Профиль и достижения</strong></span><b>→</b></button>
+        <button class="home-quick-card" data-nav="friends"><span class="quick-link-icon">♟</span><span><small>ТВОЁ ОКРУЖЕНИЕ</small><strong>Друзья <i id="friendCountHome">0</i></strong></span><b>→</b></button>
+        <button class="home-quick-card" data-nav="settings"><span class="quick-link-icon">⚙</span><span><small>ПЕРСОНАЛИЗАЦИЯ</small><strong>Темы доски и фигуры</strong></span><b>→</b></button>
+      </section>
+      <div class="home-bottom-note"><span>♟</span> 64 КЛЕТКИ · 32 ФИГУРЫ · БЕСКОНЕЧНЫЕ ВОЗМОЖНОСТИ</div>
+    </section>
+
+    <section class="screen inner-screen" id="friendsScreen" hidden>
+      <div class="page-heading"><div><span class="eyebrow">ТВОЁ ОКРУЖЕНИЕ</span><h1>Друзья</h1><p>Находи игроков и приглашай их за шахматную доску.</p></div><span class="heading-emblem">♟</span></div>
+      <div class="search-bar"><span>⌕</span><input id="playerSearch" type="search" placeholder="Поиск по имени или @username"><button id="searchPlayersBtn">Найти</button></div>
+      <div id="searchResults" class="stack-list" hidden></div>
+      <div class="section-title compact-title"><div><span class="eyebrow">ТВОИ ИГРОКИ</span><h2>Список друзей</h2></div><span class="counter-pill" id="friendsCountLabel">0</span></div>
+      <div id="friendsList" class="stack-list"><div class="empty-state">Здесь появятся твои друзья.</div></div>
+      <div class="section-title compact-title"><div><span class="eyebrow">НОВЫЕ ЗНАКОМСТВА</span><h2>Заявки в друзья</h2></div></div>
+      <div id="incomingFriends" class="stack-list"><div class="empty-state">Новых заявок пока нет.</div></div>
+      <div class="subtle-caption">Видимость статуса зависит от активности игрока в приложении.</div>
+    </section>
+
+    <section class="screen inner-screen" id="leadersScreen" hidden>
+      <div class="page-heading"><div><span class="eyebrow">ЛУЧШИЕ ИЗ ЛУЧШИХ</span><h1>Мировой рейтинг</h1><p>Соревнуйся, поднимай рейтинг и занимай первые места.</p></div><span class="heading-emblem gold-emblem">♛</span></div>
+      <div class="segmented-tabs" id="leaderTabs"><button data-period="all" class="selected">Всё время</button><button data-period="day">День</button><button data-period="week">Неделя</button><button data-period="month">Месяц</button></div>
+      <div class="leader-list" id="leaderboardList"><div class="empty-state">Загружаем рейтинг...</div></div>
+    </section>
+
+    <section class="screen inner-screen" id="profileScreen" hidden>
+      <div class="page-heading"><div><span class="eyebrow">ТВОЙ ПУТЬ В CHESSONLINE</span><h1>Мой профиль</h1><p>Результаты, достижения и история роста.</p></div><button class="outline-button" id="editProfileBtn">Изменить</button></div>
+      <div class="profile-hero-card"><div class="profile-avatar" id="profileAvatar"><span>♙</span><img id="profileAvatarImage" alt="" hidden></div><div class="profile-main-info"><strong id="profileName">Игрок</strong><small id="profileUsername">ChessOnline player</small><div class="profile-rank-line"><span class="rank-gem">♛</span><b id="profileRank">Бронза</b><span id="profileRating">1200 Elo</span></div></div><div class="profile-level"><strong id="profileLevel">1</strong><small>УРОВЕНЬ</small></div></div>
+      <div class="profile-section-card appearance-card">
+        <div class="section-title compact-title"><div><span class="eyebrow">ТВОЙ ОБРАЗ</span><h2>Аватар и рамка</h2></div><span class="tiny-tag">ПРОФИЛЬ</span></div>
+        <div class="choice-caption">Выбери аватар</div>
+        <div class="avatar-choices" id="avatarChoices">
+          <button type="button" class="avatar-choice" data-avatar="auto" title="Фото Telegram">TG</button>
+          <button type="button" class="avatar-choice" data-avatar="♙">♙</button>
+          <button type="button" class="avatar-choice" data-avatar="♞">♞</button>
+          <button type="button" class="avatar-choice" data-avatar="♛">♛</button>
+          <button type="button" class="avatar-choice" data-avatar="🦊">🦊</button>
+          <button type="button" class="avatar-choice" data-avatar="🐺">🐺</button>
+          <button type="button" class="avatar-choice" data-avatar="👑">👑</button>
+        </div>
+        <div class="choice-caption frame-caption">Рамка профиля</div>
+        <div class="frame-choices" id="frameChoices">
+          <button type="button" class="frame-choice frame-gold selected" data-frame="gold">Золото</button>
+          <button type="button" class="frame-choice frame-blue" data-frame="blue">Синяя</button>
+          <button type="button" class="frame-choice frame-emerald" data-frame="emerald">Изумруд</button>
+          <button type="button" class="frame-choice frame-crimson" data-frame="crimson">Рубин</button>
+          <button type="button" class="frame-choice frame-none" data-frame="none">Без рамки</button>
+        </div>
+      </div>
+      <div class="stats-grid"><div><small>ПОБЕДЫ</small><strong id="statWins">0</strong></div><div><small>ПОРАЖЕНИЯ</small><strong id="statLosses">0</strong></div><div><small>НИЧЬИ</small><strong id="statDraws">0</strong></div><div><small>ВИНРЕЙТ</small><strong id="statWinRate">0%</strong></div></div>
+      <div class="profile-section-card"><div class="section-title compact-title"><div><span class="eyebrow">ТВОЙ ПРОГРЕСС</span><h2>Динамика рейтинга</h2></div><span class="tiny-tag">ELO</span></div><div class="rating-chart" id="ratingChart"><span class="empty-chart">Сыграй первую рейтинговую партию.</span></div><div class="streak-row"><span>🔥 Серия побед</span><strong id="currentStreak">0 подряд</strong><span>Лучшая: <b id="bestStreak">0</b></span></div></div>
+      <div class="profile-section-card"><div class="section-title compact-title"><div><span class="eyebrow">ТВОИ НАГРАДЫ</span><h2>Достижения</h2></div><span class="tiny-tag" id="achievementCount">0 / 8</span></div><div class="achievement-grid" id="achievementGrid"></div></div>
+      <div class="profile-section-card"><div class="section-title compact-title"><div><span class="eyebrow">ПОСЛЕДНИЕ ПАРТИИ</span><h2>История игр</h2></div></div><div id="matchHistory" class="stack-list"><div class="empty-state">Здесь появятся сыгранные партии.</div></div></div>
+    </section>
+
+    <section class="screen inner-screen" id="settingsScreen" hidden>
+      <div class="page-heading"><div><span class="eyebrow">ПОД ТВОЙ СТИЛЬ</span><h1>Настройки</h1><p>Выбери удобное оформление и параметры игры.</p></div><span class="heading-emblem">⚙</span></div>
+      <div class="settings-card">
+        <div class="setting-row"><div><strong>Звуковые эффекты</strong><small>Звуки ходов и событий партии</small></div><label class="switch"><input id="soundToggle" type="checkbox" checked><span></span></label></div>
+        <div class="setting-row"><div><strong>Объёмная доска</strong><small>Перспектива и глубина шахматной доски</small></div><label class="switch"><input id="threeDToggle" type="checkbox" checked><span></span></label></div>
+        <div class="setting-row"><div><strong>Уведомления о ходах и результате</strong><small id="notificationHelp">Показывать системные уведомления, когда приложение свернуто</small></div><label class="switch"><input id="notificationToggle" type="checkbox"><span></span></label></div>
+      </div>
+      <div class="settings-card"><div class="setting-heading"><strong>Цвет доски</strong><small>Выбери одну из семи тем</small></div><div class="board-themes" id="boardThemes">
+        <button data-theme="royal" class="theme-option royal selected"><span class="theme-preview"></span><b>Королевская</b></button>
+        <button data-theme="emerald" class="theme-option emerald"><span class="theme-preview"></span><b>Изумрудная</b></button>
+        <button data-theme="classic" class="theme-option classic"><span class="theme-preview"></span><b>Классическая</b></button>
+        <button data-theme="walnut" class="theme-option walnut"><span class="theme-preview"></span><b>Орех</b></button>
+        <button data-theme="slate" class="theme-option slate"><span class="theme-preview"></span><b>Графит</b></button>
+        <button data-theme="rose" class="theme-option rose"><span class="theme-preview"></span><b>Розовая</b></button>
+        <button data-theme="ice" class="theme-option ice"><span class="theme-preview"></span><b>Лёд</b></button>
+      </div></div>
+      <div class="settings-card"><div class="setting-heading"><strong>Новый комплект фигур</strong><small>Фигуры как на твоём примере</small></div><div class="skin-pieces new-piece-preview" data-piece-preview="classic"></div></div>
+      <div class="settings-card"><div class="setting-heading"><strong>Мой статус</strong><small>Как тебя видят другие игроки</small></div><select id="statusSelect" class="settings-select"><option>Свободен</option><option>Играю</option><option>Не беспокоить</option></select><div class="setting-heading country-heading"><strong>Страна</strong><small>Отображается в профиле</small></div><select id="countrySelect" class="settings-select"><option value="">Не указана</option><option value="RU">🇷🇺 Россия</option><option value="NL">🇳🇱 Нидерланды</option><option value="TJ">🇹🇯 Таджикистан</option><option value="UZ">🇺🇿 Узбекистан</option><option value="KZ">🇰🇿 Казахстан</option><option value="UA">🇺🇦 Украина</option><option value="BY">🇧🇾 Беларусь</option><option value="US">🇺🇸 США</option><option value="GB">🇬🇧 Великобритания</option><option value="DE">🇩🇪 Германия</option><option value="TR">🇹🇷 Турция</option></select></div>
+      <div class="settings-note">Все настройки сохраняются в приложении и применяются при следующем запуске.</div>
+    </section>
+
+    <section class="screen game-screen" id="gameScreen" hidden>
+      <div class="game-toolbar"><button class="back-button" id="backHomeBtn">← <span>Меню</span></button><div class="game-mode-label" id="gameModeLabel">ОНЛАЙН-ПАРТИЯ</div><button class="icon-button" id="copyInviteBtn" title="Скопировать приглашение">⤴</button></div>
+      <div class="game-layout">
+        <section class="board-column">
+          <div class="player-strip opponent-strip" id="opponentStrip"><div class="player-avatar" id="opponentAvatar">♟</div><div class="player-details"><strong id="opponentName">Ожидаем соперника</strong><small id="opponentMeta">ОЖИДАЕМ ПОДКЛЮЧЕНИЯ...</small></div><div class="clock-chip" id="opponentClock">10:00</div><span class="player-color-dot black-dot"></span></div>
+          <div class="board-wrap" id="boardWrap"><div class="board-coordinate left-coordinates" id="leftCoords"></div><div class="chessboard" id="chessboard" role="grid" aria-label="Шахматная доска"></div><div class="board-coordinate bottom-coordinates" id="bottomCoords"></div></div>
+          <div class="player-strip self-strip"><div class="player-avatar self-avatar" id="myAvatar">♙</div><div class="player-details"><strong id="myName">Ты</strong><small id="myMeta">БЕЛЫЕ ФИГУРЫ</small></div><div class="clock-chip" id="myClock">10:00</div><span class="player-color-dot white-dot"></span></div>
+          <div class="captured-tray" id="capturedTray" aria-live="polite" aria-label="Взятые фигуры"><span class="captured-title">ВЗЯТО У СОПЕРНИКА</span><div class="captured-items" id="capturedItems"><span class="captured-empty">Пока ничего не взято</span></div></div>
+          <div class="reaction-bar" id="reactionBar"><span class="reaction-label">РЕАКЦИИ</span><button data-emoji="👍">👍</button><button data-emoji="🔥">🔥</button><button data-emoji="👏">👏</button><button data-emoji="😂">😂</button><button data-emoji="😮">😮</button><button data-emoji="🤔">🤔</button><button data-emoji="❤️">❤️</button><button data-emoji="😎">😎</button></div>
+        </section>
+        <aside class="game-side-panel">
+          <div class="status-card"><div class="status-topline"><span class="live-indicator" id="liveIndicator"></span><span id="statusEyebrow">ПАРТИЯ ИДЁТ</span></div><h2 id="gameStatus">Твой ход</h2><p id="statusDescription">Выбери фигуру, затем клетку для хода.</p><div class="reaction-pop" id="reactionPop" hidden></div></div>
+          <div class="invite-card" id="inviteCard" hidden><div class="invite-icon">✉</div><div><strong>Пригласи друга</strong><p>Отправь ссылку — он займёт чёрные фигуры.</p></div><button class="gold-button" id="shareInviteBtn">Пригласить ↗</button></div>
+          <div class="moves-card"><div class="section-title compact-title"><div><span class="eyebrow">ИСТОРИЯ</span><h3>Ходы партии</h3></div><span class="move-count" id="moveCount">0</span></div><div class="moves-list" id="movesList"><div class="empty-moves">Пока ни одного хода.<br>Начни партию!</div></div></div>
+          <div class="game-controls"><button class="secondary-button" id="offerDrawBtn">Ничья</button><button class="danger-button" id="resignBtn">Сдаться</button></div>
+          <div class="promotion-panel" id="promotionPanel" hidden><span>Выбери превращение</span><div id="promotionChoices"></div></div>
+          <div class="finished-actions" id="finishedActions" hidden><button class="gold-button" id="rematchBtn">↻ Реванш</button><button class="secondary-button" id="replayCurrentBtn">Посмотреть повтор</button></div>
+        </aside>
+      </div>
+      <div class="game-bottom-note">ХОДЫ ПРОВЕРЯЮТСЯ НА СЕРВЕРЕ · АВТОСОХРАНЕНИЕ ПАРТИИ</div>
+    </section>
+
+    <section class="screen replay-screen" id="replayScreen" hidden>
+      <div class="game-toolbar"><button class="back-button" id="closeReplayBtn">← <span>Назад</span></button><div class="game-mode-label">ПОВТОР ПАРТИИ</div><span></span></div>
+      <div class="replay-layout"><div class="replay-board-side"><div class="board-wrap replay-board-wrap"><div class="board-coordinate left-coordinates" id="replayLeftCoords"></div><div class="chessboard" id="replayBoard" role="grid" aria-label="Повтор шахматной партии"></div><div class="board-coordinate bottom-coordinates" id="replayBottomCoords"></div></div><div class="replay-progress"><button id="replayPrev">←</button><input id="replayRange" type="range" min="0" max="0" value="0"><button id="replayNext">→</button></div><div class="replay-caption" id="replayCaption">Начальная позиция</div></div><div class="replay-moves"><span class="eyebrow">ПОСЛЕДОВАТЕЛЬНОСТЬ</span><h2>Ходы партии</h2><div class="moves-list" id="replayMovesList"></div></div></div>
+    </section>
+
+    <nav class="bottom-nav reference-bottom-nav" id="bottomNav" aria-label="Основная навигация">
+      <button class="nav-item active" data-nav="home"><span>⌂</span><small>Главная</small></button>
+      <button class="nav-item" data-nav="friends"><span>♟</span><small>Друзья <i id="friendCount">0</i></small></button>
+      <button class="nav-item" data-nav="leaders"><span>♛</span><small>Рейтинг</small></button>
+      <button class="nav-item" data-nav="profile"><span>●</span><small>Профиль</small></button>
+      <button class="nav-item" data-nav="settings"><span>⚙</span><small>Настройки</small></button>
+    </nav>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="modal-backdrop" id="modeSelectorModal" hidden><div class="modal-card mode-selector-card" role="dialog" aria-modal="true">
+      <button class="modal-close" data-close="modeSelectorModal">✕</button>
+      <span class="eyebrow">ВЫБОР СОПЕРНИКА</span><h2>С кем сыграем?</h2>
+      <div class="mode-selector-options">
+        <button class="mode-selector-option" id="playOnlineBtn"><span>♟♟</span><b>Случайный соперник</b><small>Найти игрока онлайн</small></button>
+        <button class="mode-selector-option" id="createFriendBtn"><span>♙</span><b>С другом</b><small>Создать приглашение по ссылке</small></button>
+        <button class="mode-selector-option" id="openBotBtn"><span>♛</span><b>С компьютером</b><small>Новичок · Средний · Эксперт</small></button>
+      </div>
+    </div></div>
+    <div class="modal-backdrop" id="difficultyModal" hidden><div class="modal-card" role="dialog" aria-modal="true"><button class="modal-close" data-close="difficultyModal">✕</button><span class="eyebrow">ВЫБЕРИ СОПЕРНИКА</span><h2>Сложность</h2><div class="level-list"><button class="level-option" data-level="beginner"><span>♙</span><b>Новичок</b><small>Для разминки</small></button><button class="level-option selected" data-level="medium"><span>♘</span><b>Средний</b><small>Баланс атаки и защиты</small></button><button class="level-option" data-level="expert"><span>♛</span><b>Эксперт</b><small>Сильный соперник</small></button></div><button class="gold-button full-button" id="startBotBtn">Начать партию →</button></div></div>
+    <div class="modal-backdrop" id="queueModal" hidden><div class="modal-card queue-card" role="dialog" aria-modal="true"><div class="queue-spinner">♞</div><span class="eyebrow">ПОИСК СОПЕРНИКА</span><h2>Подбираем игрока</h2><p>Ищем соперника с подходящим временем партии.</p><button class="secondary-button full-button" id="cancelQueueBtn">Отменить поиск</button></div></div>
+    <div class="modal-backdrop" id="playerModal" hidden><div class="modal-card player-modal-card" role="dialog" aria-modal="true"><button class="modal-close" data-close="playerModal">✕</button><div id="playerModalContent"></div></div></div>
+    <div class="modal-backdrop" id="editProfileModal" hidden><div class="modal-card" role="dialog" aria-modal="true"><button class="modal-close" data-close="editProfileModal">✕</button><span class="eyebrow">ПЕРСОНАЛИЗАЦИЯ</span><h2>Имя игрока</h2><input id="editNameInput" class="form-input" maxlength="32" placeholder="Твоё имя"><button class="gold-button full-button" id="saveProfileBtn">Сохранить</button></div></div>
+    <div class="modal-backdrop" id="exitGameModal" hidden>
+      <div class="modal-card exit-game-card" role="dialog" aria-modal="true" aria-labelledby="exitGameTitle">
+        <span class="eyebrow">ПАРТИЯ НЕ ЗАВЕРШЕНА</span>
+        <h2 id="exitGameTitle">Не уходи из игры</h2>
+        <p>Если покинуть онлайн-партию, это будет считаться поражением. Можешь продолжить игру или сдаться и выйти.</p>
+        <div class="exit-game-actions"><button type="button" class="gold-button full-button" id="continueGameBtn">Продолжить игру</button><button type="button" class="danger-button full-button" id="resignAndExitBtn">Сдаться и выйти</button></div>
+      </div>
+    </div>
+    <div class="modal-backdrop celebration-backdrop" id="resultModal" hidden>
+      <div class="modal-card result-card" role="dialog" aria-modal="true"><button class="modal-close" id="closeResultBtn" aria-label="Закрыть">✕</button><div id="resultContent"></div></div>
+    </div>
+    <div class="modal-backdrop analysis-backdrop" id="analysisModal" hidden>
+      <div class="modal-card analysis-card" role="dialog" aria-modal="true"><button class="modal-close" data-close="analysisModal" aria-label="Закрыть">✕</button>
+        <span class="eyebrow">РАЗБОР ПАРТИИ</span><h2>Анализ и лучший ход</h2>
+        <p class="analysis-intro">Выбери ход партии и попроси движок найти более сильное продолжение.</p>
+        <div class="analysis-board-wrap"><div class="chessboard" id="analysisBoard" role="grid" aria-label="Позиция для анализа"></div></div>
+        <div class="analysis-position-label" id="analysisPositionLabel">Позиция перед ходом</div>
+        <div class="analysis-range-row"><button type="button" id="analysisPrev">←</button><input id="analysisRange" type="range" min="0" max="0" value="0"><button type="button" id="analysisNext">→</button></div>
+        <div class="analysis-summary" id="analysisSummary"><div class="empty-state">Нажми «Найти лучший ход».</div></div>
+        <button type="button" class="gold-button full-button" id="findBestMoveBtn">♛ Найти лучший ход</button>
+      </div>
+    </div>
+  </main>
+  <script src="/assets/app.js?v=9"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+ChessOnline v6.4 — Verification report
+
+Completed checks in this build:
+- Python syntax: server.py and bot.py compile successfully with py_compile.
+- JavaScript syntax: app.js passes Node.js --check.
+- Existing release checks: verify_15.py reports 15/15.
+- New targeted checks: verify_30.py reports 30/30. These cover room deep-link payload flow,
+  bot URL construction, room persistence hooks, reaction fan-out to sender and opponent,
+  and Telegram safe-area handling.
+- HTML local assets and duplicate IDs: existing release checks pass.
+
+Limitations:
+- A live Telegram test on an actual phone with two separate accounts was not available here.
+- Full python-chess gameplay runtime checks were not run in this container because python-chess
+  is not installed here. Install requirements.txt in the Railway build environment (already part
+  of the project) and verify a bot game and two-account friend game after deployment.
+- Confirm BOT_USERNAME is set in the Railway web service to the bot username without @; this is
+  required for the new invitation deep links.
+
+No claim is made that these checks guarantee bug-free production behavior.
