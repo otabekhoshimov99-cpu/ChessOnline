@@ -1,4 +1,4 @@
-"""30 targeted static and helper checks for ChessOnline v6.4.
+"""31 targeted static and helper checks for the ChessOnline 13-point update.
 Run: python verify_30.py
 The live two-account Telegram test must still be done in Telegram.
 """
@@ -15,15 +15,15 @@ passed = 0
 def check(label: str, ok: bool) -> None:
     global passed
     if not ok:
-        raise AssertionError(f"[FAIL {passed + 1:02d}/30] {label}")
+        raise AssertionError(f"[FAIL {passed + 1:02d}/31] {label}")
     passed += 1
-    print(f"[OK {passed:02d}/30] {label}")
+    print(f"[OK {passed:02d}/31] {label}")
 
 # 1–3: Syntax.
 server_text = (ROOT / "server.py").read_text(encoding="utf-8")
 bot_text = (ROOT / "bot.py").read_text(encoding="utf-8")
 js = (WEB / "app.js").read_text(encoding="utf-8")
-css = (WEB / "royal-arena.css").read_text(encoding="utf-8")
+css = (WEB / "style.css").read_text(encoding="utf-8")
 html = (WEB / "index.html").read_text(encoding="utf-8")
 ast.parse(server_text, filename="server.py")
 check("server.py: Python syntax", True)
@@ -59,16 +59,16 @@ check("client identifies its own reaction by player ID", "message.from_user_id =
 check("client displays a reaction label for sender and recipient", "Ты отправил" in js and "senderName" in js)
 
 # 14–19: Telegram safe-area handling.
-check("fullscreen is no longer forced at startup", "tg.requestFullscreen" not in js)
+check("fullscreen is requested when the Telegram client supports it", "typeof tg.requestFullscreen === 'function'" in js and "tg.isFullscreen !== true" in js)
 check("vertical swipe-to-close is not disabled", "tg.disableVerticalSwipes" not in js)
 check("client reads Telegram content safe-area insets", "tg?.contentSafeAreaInset" in js)
 check("client reacts to safe-area changes", "safeAreaChanged" in js and "contentSafeAreaChanged" in js)
-check("CSS reserves Telegram top safe area", "--telegram-safe-top" in css and "padding-top: calc(10px + max(" in css)
-check("CSS protects fixed bottom navigation from Telegram controls", ".bottom-nav.reference-bottom-nav" in css and "--telegram-safe-bottom" in css)
+check("CSS reserves Telegram top safe area", "--telegram-safe-top" in css and "padding-top:max(" in css and "--telegram-safe-top" in css)
+check("CSS protects fixed bottom navigation from Telegram controls", ".reference-bottom-nav { bottom:max(5px,env(safe-area-inset-bottom),var(--telegram-safe-bottom,0px)); }" in css)
 
 # 20–27: Project integrity and deployment config.
 check("existing visual design assets remain in the project", (WEB / "chess-hero.webp").is_file() and (WEB / "signature-ui.css").is_file() and (WEB / "royal-arena.css").is_file())
-check("HTML still references the existing visual stylesheet", "/assets/royal-arena.css?v=7" in html)
+check("HTML still references existing and new visual stylesheets", "/assets/royal-arena.css?v=8" in html and "/assets/chessonline-v13.css?v=1" in html)
 check("Telegram bot still requires BOT_TOKEN and HTTPS WEBAPP_URL", 'if not TOKEN:' in bot_text and 'if not WEBAPP_URL.startswith("https://"):' in bot_text)
 check("Railway instructions document BOT_USERNAME for invite links", "BOT_USERNAME" in (ROOT / "RAILWAY_DEPLOY_RU.md").read_text(encoding="utf-8"))
 
@@ -78,13 +78,13 @@ bot_module.WEBAPP_URL = "https://chess.example/app?lang=ru"
 check("bot extracts room ID from /start game_<id>", bot_module.parse_start_payload("/start game_a1b2c3d4e5f6") == "a1b2c3d4e5f6")
 check("bot rejects malformed room payloads", bot_module.parse_start_payload("/start game_not-a-room") is None)
 submitted = {}
-def fake_telegram_call(method, payload=None, timeout=55):
-    submitted["method"] = method
-    submitted["payload"] = payload or {}
-    return {"ok": True}
-bot_module.telegram_call = fake_telegram_call
+def fake_photo(chat_id, caption, app_url):
+    submitted["chat_id"] = chat_id
+    submitted["caption"] = caption
+    submitted["app_url"] = app_url
+bot_module.send_photo_message = fake_photo
 bot_module.send_start(12345, "Игрок", "a1b2c3d4e5f6")
-button = submitted["payload"]["reply_markup"]["inline_keyboard"][0][0]
-check("bot's invitation button opens the same room in Mini App", button["text"] == "♟ Принять приглашение" and button["web_app"]["url"] == "https://chess.example/app?lang=ru&game=a1b2c3d4e5f6")
+check("bot's invite /start sends the configured image caption", submitted["chat_id"] == 12345 and "ТЕБЯ ПРИГЛАШАЮТ В CHESSONLINE" in submitted["caption"] and "Игрок: Твой друг" in submitted["caption"])
+check("bot's invite button targets the exact room in Mini App", submitted["app_url"] == "https://chess.example/app?lang=ru&game=a1b2c3d4e5f6")
 
-print(f"\nРезультат: {passed}/30 проверок пройдены.")
+print(f"\nРезультат: {passed}/31 проверок пройдены.")

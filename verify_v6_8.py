@@ -58,8 +58,8 @@ check("CSS учитывает Telegram safe area снизу", "--telegram-safe-b
 check("Desktop app shell растягивается на ширину окна", "@media (min-width:761px)" in CSS and "#appShell { width:100%; max-width:none; }" in CSS)
 
 # Cache invalidation and existing invite/reaction plumbing.
-check("HTML запрашивает обновлённый CSS v10", 'href="/assets/style.css?v=10"' in HTML)
-check("HTML запрашивает обновлённый JS v10", 'src="/assets/app.js?v=10"' in HTML)
+check("HTML запрашивает обновлённый CSS v13", 'href="/assets/style.css?v=13"' in HTML)
+check("HTML запрашивает обновлённый JS v13", 'src="/assets/app.js?v=13"' in HTML)
 check("Приглашение сохраняет ID комнаты через Telegram deep link", 'start_payload = "game_" + game_id' in SERVER and "start=" in SERVER)
 check("Бот формирует Web App URL с ID приглашённой комнаты", 'query["game"] = game_id' in BOT and '"web_app": {"url": app_url}' in BOT)
 reaction_start = SERVER.find('elif event == "reaction":')

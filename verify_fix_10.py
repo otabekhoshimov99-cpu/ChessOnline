@@ -22,7 +22,7 @@ check('Python-сервер компилируется без синтаксич�
 node = subprocess.run(['node', '--check', str(ROOT / 'webapp' / 'app.js')], capture_output=True, text=True)
 check('JavaScript интерфейса проходит проверку синтаксиса Node.js', node.returncode == 0)
 
-check('Новый JS asset version исключает использование старого кеша', 'src="/assets/app.js?v=8"' in HTML)
+check('Новый JS asset version v13 исключает использование старого кеша', 'src="/assets/app.js?v=13"' in HTML)
 check('Повторная отправка хода блокируется до ответа сервера', "if (pendingMoveUci) return;" in APP)
 check('Перед отправкой ход сверяется с authoritative legal_moves сервера', "(gameState.legal_moves || []).includes(uci)" in APP)
 check('Клетки назначения сверяются с координатами выбранной фигуры', "uciFrom(move) === selectedSquare && uciTo(move) === square" in APP)

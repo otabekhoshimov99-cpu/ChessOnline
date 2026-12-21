@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 import random
+import re
 import sqlite3
 import time
 import uuid
@@ -29,16 +30,45 @@ ROOT = Path(__file__).resolve().parent
 WEB_DIR = ROOT / "webapp"
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(ROOT / "chessonline.db")))
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-BOT_USERNAME = os.getenv("BOT_USERNAME", "").strip().lstrip("@")
+INTERNAL_API_SECRET = os.getenv("INTERNAL_API_SECRET", "").strip()
+HINT_FREE_LIMIT = 3
+HINT_WINDOW_SECONDS = 24 * 60 * 60
+HINT_PACK_SIZE = 3
+HINT_PACK_STARS = 10
+HINT_ORDER_TTL_SECONDS = 60 * 60
+# Use the known bot username as a safe fallback. Without this, invite_link()
+# used to fall back to WEBAPP_URL/?game=..., which opens the site in a browser
+# instead of routing the invite through Telegram.
+_configured_bot_username = os.getenv("BOT_USERNAME", "").strip().lstrip("@")
+BOT_USERNAME = (
+    _configured_bot_username
+    if re.fullmatch(r"[A-Za-z0-9_]{5,32}", _configured_bot_username)
+    else "ChessOnline_Play_bot"
+)
 WEBAPP_SHORT_NAME = os.getenv("WEBAPP_SHORT_NAME", "").strip()
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip().rstrip("/")
-DEV_MODE = os.getenv("DEV_MODE", "true").lower() in {"1", "true", "yes", "on"}
+DEFAULT_DEV_MODE = "false" if os.getenv("APP_ENV", "development").lower() in {"production", "prod"} or os.getenv("RAILWAY_ENVIRONMENT") else "true"
+DEV_MODE = os.getenv("DEV_MODE", DEFAULT_DEV_MODE).lower() in {"1", "true", "yes", "on"}
 AUTH_MAX_AGE = max(60, int(os.getenv("AUTH_MAX_AGE_SECONDS", "86400")))
 DISCONNECT_GRACE_SECONDS = max(15, int(os.getenv("DISCONNECT_GRACE_SECONDS", "60")))
-ALLOWED_REACTIONS = {"👍", "🔥", "👏", "😂", "😮", "🤔", "❤️", "😎"}
+ALLOWED_REACTIONS = {"😂", "🔥", "😎", "😮", "😢", "👏", "❤️", "😈", "🤯", "🏆"}
 TIME_CONTROLS = {1, 3, 5, 10, 15, 30}
+ARENA_LEVELS = [
+    # Arena clock belongs only to the human player; the bot has no clock.
+    {"number": 1, "id": "arena_1", "name": "Новичок", "description": "Первый соперник для разминки", "reward": 5, "icon": "♟", "time_control": 12},
+    {"number": 2, "id": "arena_2", "name": "Лёгкий", "description": "Начинает видеть простые угрозы", "reward": 5, "icon": "♟", "time_control": 11},
+    {"number": 3, "id": "arena_3", "name": "Ученик", "description": "Уже замечает тактические возможности", "reward": 10, "icon": "♞", "time_control": 10},
+    {"number": 4, "id": "arena_4", "name": "Средний", "description": "Развивает фигуры и защищается", "reward": 10, "icon": "♞", "time_control": 9},
+    {"number": 5, "id": "arena_5", "name": "Тактик", "description": "Ищет комбинации и выгодные размены", "reward": 15, "icon": "♜", "time_control": 8},
+    {"number": 6, "id": "arena_6", "name": "Сильный", "description": "Стабильно просчитывает варианты", "reward": 15, "icon": "♜", "time_control": 7},
+    {"number": 7, "id": "arena_7", "name": "Мастер", "description": "Сильный тактический соперник", "reward": 25, "icon": "♛", "time_control": 6},
+    {"number": 8, "id": "arena_8", "name": "Эксперт", "description": "Очень сложный соперник", "reward": 30, "icon": "♛", "time_control": 5},
+    {"number": 9, "id": "arena_9", "name": "Гроссмейстер", "description": "Почти не прощает ошибок", "reward": 40, "icon": "♚", "time_control": 4},
+    {"number": 10, "id": "arena_10", "name": "Невозможный", "description": "Самый сильный уровень арены", "reward": 50, "icon": "👑", "time_control": 3},
+]
+ARENA_LEVEL_BY_ID = {item["id"]: item for item in ARENA_LEVELS}
 
-app = FastAPI(title="ChessOnline Mini App", version="2.3.0")
+app = FastAPI(title="ChessOnline Mini App", version="2.4.0")
 app.mount("/assets", StaticFiles(directory=WEB_DIR), name="assets")
 
 PIECE_VALUES = {chess.PAWN: 100, chess.KNIGHT: 320, chess.BISHOP: 335, chess.ROOK: 500, chess.QUEEN: 900, chess.KING: 20000}
@@ -87,6 +117,18 @@ def init_db() -> None:
             user_id TEXT NOT NULL, achievement_id TEXT NOT NULL, earned_at REAL NOT NULL,
             PRIMARY KEY(user_id, achievement_id)
         );
+        CREATE TABLE IF NOT EXISTS arena_progress (
+            user_id TEXT PRIMARY KEY,
+            highest_unlocked INTEGER NOT NULL DEFAULT 1, total_wins INTEGER NOT NULL DEFAULT 0,
+            updated_at REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS app_migrations (
+            migration_key TEXT PRIMARY KEY, applied_at REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS arena_badges (
+            user_id TEXT NOT NULL, level INTEGER NOT NULL, earned_at REAL NOT NULL,
+            PRIMARY KEY(user_id, level)
+        );
         CREATE TABLE IF NOT EXISTS games (
             game_id TEXT PRIMARY KEY, mode TEXT NOT NULL, level TEXT NOT NULL, white_id TEXT NOT NULL,
             black_id TEXT, status TEXT NOT NULL, result TEXT, fen TEXT NOT NULL, history_json TEXT NOT NULL,
@@ -94,6 +136,19 @@ def init_db() -> None:
             white_time REAL NOT NULL DEFAULT 600, black_time REAL NOT NULL DEFAULT 600,
             turn_started_at REAL NOT NULL, started_at REAL NOT NULL, updated_at REAL NOT NULL,
             rematch_offer_by TEXT, result_recorded INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS hint_usage (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, game_id TEXT NOT NULL,
+            source TEXT NOT NULL CHECK(source IN ('free','paid')), used_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_hint_usage_user_time ON hint_usage(user_id,source,used_at DESC);
+        CREATE TABLE IF NOT EXISTS hint_wallets (
+            user_id TEXT PRIMARY KEY, paid_hints INTEGER NOT NULL DEFAULT 0, updated_at REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS hint_orders (
+            payload TEXT PRIMARY KEY, user_id TEXT NOT NULL, hints INTEGER NOT NULL DEFAULT 3,
+            amount_stars INTEGER NOT NULL DEFAULT 10, status TEXT NOT NULL DEFAULT 'pending',
+            created_at REAL NOT NULL, paid_at REAL, telegram_charge_id TEXT UNIQUE
         );
         CREATE INDEX IF NOT EXISTS idx_matches_user_date ON matches(user_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_rating_events_date ON rating_events(user_id, created_at DESC);
@@ -105,6 +160,39 @@ def init_db() -> None:
             conn.execute("ALTER TABLE players ADD COLUMN avatar_style TEXT NOT NULL DEFAULT 'auto'")
         if "avatar_frame" not in player_columns:
             conn.execute("ALTER TABLE players ADD COLUMN avatar_frame TEXT NOT NULL DEFAULT 'gold'")
+
+        # One-time migration: move previously accumulated Arena rewards into the
+        # existing ChessOnline Elo rating. The legacy column is only read here;
+        # new Arena wins never create or update a separate Arena rating.
+        migration_key = "arena_rewards_to_global_rating_v1"
+        migration_done = conn.execute(
+            "SELECT 1 FROM app_migrations WHERE migration_key=?", (migration_key,)
+        ).fetchone()
+        arena_columns = {row["name"] for row in conn.execute("PRAGMA table_info(arena_progress)").fetchall()}
+        if not migration_done:
+            if "rating_points" in arena_columns:
+                legacy_rows = conn.execute(
+                    "SELECT user_id, rating_points, updated_at FROM arena_progress WHERE rating_points > 0"
+                ).fetchall()
+                for legacy in legacy_rows:
+                    user_id = legacy["user_id"]
+                    total_legacy_points = int(legacy["rating_points"] or 0)
+                    player_row = conn.execute("SELECT rating FROM players WHERE user_id=?", (user_id,)).fetchone()
+                    if total_legacy_points <= 0 or not player_row:
+                        continue
+                    new_rating = int(player_row["rating"]) + total_legacy_points
+                    migration_time = time.time()
+                    conn.execute("UPDATE players SET rating=? WHERE user_id=?", (new_rating, user_id))
+                    conn.execute(
+                        "INSERT INTO rating_events(user_id,delta,rating_after,created_at) VALUES(?,?,?,?)",
+                        (user_id, total_legacy_points, new_rating, migration_time),
+                    )
+                    # Clear the legacy value so it cannot be mistaken for a second ladder.
+                    conn.execute("UPDATE arena_progress SET rating_points=0 WHERE user_id=?", (user_id,))
+            conn.execute(
+                "INSERT INTO app_migrations(migration_key,applied_at) VALUES(?,?)",
+                (migration_key, time.time()),
+            )
 
 
 @dataclass
@@ -119,7 +207,7 @@ class Player:
 @dataclass
 class Game:
     game_id: str
-    mode: Literal["friend", "bot", "online"]
+    mode: Literal["friend", "bot", "online", "arena"]
     level: str
     board: chess.Board
     white: Player
@@ -159,8 +247,8 @@ matchmaking_lock = asyncio.Lock()
 
 
 class CreateGameBody(BaseModel):
-    mode: Literal["friend", "bot"] = "friend"
-    level: Literal["beginner", "medium", "expert"] = "medium"
+    mode: Literal["friend", "bot", "arena"] = "friend"
+    level: str = "medium"
     time_control: int = Field(default=10, ge=1, le=30)
 
 
@@ -178,6 +266,17 @@ class FriendRequest(BaseModel):
 
 class MatchmakingBody(BaseModel):
     time_control: int = Field(default=10, ge=1, le=30)
+
+
+class HintPaymentPreCheckoutBody(BaseModel):
+    payload: str = Field(min_length=8, max_length=128)
+    user_id: str = Field(min_length=1, max_length=100)
+    currency: str = Field(min_length=3, max_length=3)
+    total_amount: int = Field(ge=1, le=100000)
+
+
+class HintPaymentCompleteBody(HintPaymentPreCheckoutBody):
+    telegram_payment_charge_id: str = Field(min_length=1, max_length=256)
 
 
 def verify_telegram_init_data(init_data: str) -> dict[str, Any]:
@@ -211,17 +310,19 @@ def player_from_user(user: dict[str, Any]) -> Player:
 
 
 def identity_from_values(init_data: str | None, dev_id: str | None, dev_name: str | None = None) -> Player:
-    if BOT_TOKEN:
-        if not init_data:
-            raise HTTPException(status_code=401, detail="Открой игру через Telegram-бота.")
+    # Telegram initData is always preferred when supplied. A local development
+    # identity is allowed only when DEV_MODE=true; set DEV_MODE=false in production.
+    if init_data:
         return player_from_user(verify_telegram_init_data(init_data))
-    if not DEV_MODE:
-        raise HTTPException(status_code=503, detail="Настрой BOT_TOKEN для запуска в Telegram.")
-    safe_id = (dev_id or "").strip()[:80]
-    if not safe_id:
-        raise HTTPException(status_code=401, detail="Не найден ID тестового игрока.")
-    clean_name = (dev_name or "").strip()[:32]
-    return Player("dev:" + safe_id, clean_name or "Игрок " + safe_id[-4:])
+    if DEV_MODE and dev_id:
+        safe_id = dev_id.strip()[:80]
+        if not safe_id:
+            raise HTTPException(status_code=401, detail="Не найден ID тестового игрока.")
+        clean_name = (dev_name or "").strip()[:32]
+        return Player("dev:" + safe_id, clean_name or "Игрок " + safe_id[-4:])
+    if BOT_TOKEN:
+        raise HTTPException(status_code=401, detail="Открой игру через Telegram-бота.")
+    raise HTTPException(status_code=503, detail="Настрой BOT_TOKEN для запуска в Telegram.")
 
 
 def upsert_player(player: Player) -> None:
@@ -293,23 +394,58 @@ def public_profile(user_id: str) -> dict[str, Any] | None:
 
 
 def invite_link(game_id: str) -> str:
-    # Use a regular bot deep link so the bot receives /start game_<id>.
-    # bot.py then opens the Mini App with ?game=<id>, preserving the room.
+    """Return a Telegram deep link, never a public website URL.
+
+    If a Direct Mini App short name is configured in BotFather, launch it with
+    startapp. Otherwise route through /start; bot.py replies with a Telegram
+    Web App button that opens WEBAPP_URL inside Telegram and preserves game_id.
+    """
     start_payload = "game_" + game_id
-    if BOT_USERNAME:
-        return f"https://t.me/{BOT_USERNAME}?start={quote(start_payload)}"
-    if WEBAPP_URL:
-        return f"{WEBAPP_URL}/?game={quote(game_id)}"
-    return f"/?game={quote(game_id)}"
+    if WEBAPP_SHORT_NAME and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", WEBAPP_SHORT_NAME):
+        return (
+            f"https://t.me/{BOT_USERNAME}/{WEBAPP_SHORT_NAME}"
+            f"?startapp={quote(start_payload)}&mode=fullscreen"
+        )
+    return f"https://t.me/{BOT_USERNAME}?start={quote(start_payload)}"
 
 
 def game_time(game: Game) -> tuple[float, float]:
     white_time, black_time = game.white_time, game.black_time
-    if game.status == "active":
+    if game.mode == "arena":
+        # The arena opponent has no clock. Only the human (White) clock runs.
+        if game.status == "active" and not game.disconnects and game.board.turn == chess.WHITE:
+            elapsed = max(0.0, time.time() - game.turn_started_at)
+            white_time = max(0.0, white_time - elapsed)
+        return white_time, 0.0
+    if game.status == "active" and not game.disconnects:
         elapsed = max(0.0, time.time() - game.turn_started_at)
         if game.board.turn == chess.WHITE: white_time = max(0.0, white_time - elapsed)
         else: black_time = max(0.0, black_time - elapsed)
     return white_time, black_time
+
+
+def arena_level_number(level_id: str) -> int | None:
+    try:
+        number = int(level_id.removeprefix("arena_")) if level_id.startswith("arena_") else 0
+    except (TypeError, ValueError):
+        return None
+    return number if 1 <= number <= 10 else None
+
+
+def arena_progress_for(user_id: str) -> dict[str, Any]:
+    with db() as conn:
+        conn.execute("INSERT OR IGNORE INTO arena_progress(user_id,updated_at) VALUES(?,?)", (user_id, time.time()))
+        row = conn.execute("SELECT highest_unlocked,total_wins FROM arena_progress WHERE user_id=?", (user_id,)).fetchone()
+        profile = conn.execute("SELECT rating FROM players WHERE user_id=?", (user_id,)).fetchone()
+        badges = {int(item[0]) for item in conn.execute("SELECT level FROM arena_badges WHERE user_id=?", (user_id,)).fetchall()}
+    highest = int(row["highest_unlocked"]) if row else 1
+    return {
+        "global_rating": int(profile["rating"]) if profile else 1200,
+        "highest_unlocked": highest,
+        "total_wins": int(row["total_wins"]) if row else 0,
+        "badges": sorted(badges),
+        "levels": [dict(item, unlocked=item["number"] <= highest, earned=item["number"] in badges) for item in ARENA_LEVELS],
+    }
 
 
 def state_for(game: Game, user_id: str) -> dict[str, Any]:
@@ -328,9 +464,11 @@ def state_for(game: Game, user_id: str) -> dict[str, Any]:
         "players": {"white": {"name": game.white.name, "id": game.white.user_id},
                     "black": ({"name": game.black.name, "id": game.black.user_id} if game.black else None)},
         "waiting_for_opponent": game.mode == "friend" and game.black is None,
+        "is_paused": bool(game.disconnects) and game.status == "active",
         "is_my_turn": color is not None and color == game.board.turn,
         "invite_url": invite_link(game.game_id) if game.mode == "friend" else None,
-        "turn_name": game.player(game.board.turn).name if game.player(game.board.turn) else ("Компьютер" if game.mode == "bot" else "Соперник"),
+        "turn_name": game.player(game.board.turn).name if game.player(game.board.turn) else ("Бот" if game.mode in {"bot", "arena"} else "Соперник"),
+        "arena_level": arena_level_number(game.level) if game.mode == "arena" else None,
     }
 
 
@@ -384,7 +522,7 @@ def finalize_game(game: Game) -> None:
     players = [(game.white, "white", white_result)]
     if game.black and game.black.user_id != "bot":
         players.append((game.black, "black", 1 - white_result))
-    elif game.mode == "bot" and game.black:
+    elif game.mode in {"bot", "arena"} and game.black:
         players.append((game.black, "black", 1 - white_result))
     with db() as conn:
         rating_rows = conn.execute(
@@ -403,14 +541,27 @@ def finalize_game(game: Game) -> None:
             own = conn.execute("SELECT rating,wins,losses,draws,win_streak,best_streak,xp FROM players WHERE user_id=?", (player.user_id,)).fetchone()
             if not own:
                 continue
-            # Elo is changed only in player-vs-player games.
+            # Rated PvP matches and Arena victories both update the same global
+            # ChessOnline rating. Ordinary games against the training bot remain unranked.
             if game.mode in {"friend", "online"} and opponent_id != "bot":
                 opponent_rating = initial_ratings.get(opponent_id)
                 if opponent_rating is not None:
                     delta = _elo_delta(int(own["rating"]), opponent_rating, score)
-                    conn.execute("UPDATE players SET rating=MAX(100, rating+?) WHERE user_id=?", (delta, player.user_id))
                     new_rating = max(100, int(own["rating"]) + delta)
+                    conn.execute("UPDATE players SET rating=? WHERE user_id=?", (new_rating, player.user_id))
                     conn.execute("INSERT INTO rating_events(user_id,delta,rating_after,created_at) VALUES(?,?,?,?)", (player.user_id, delta, new_rating, time.time()))
+            if game.mode == "arena":
+                arena_number = arena_level_number(game.level)
+                if arena_number and score == 1:
+                    reward = int(ARENA_LEVELS[arena_number - 1]["reward"])
+                    now = time.time()
+                    new_rating = max(100, int(own["rating"]) + reward)
+                    conn.execute("UPDATE players SET rating=? WHERE user_id=?", (new_rating, player.user_id))
+                    conn.execute("INSERT INTO rating_events(user_id,delta,rating_after,created_at) VALUES(?,?,?,?)", (player.user_id, reward, new_rating, now))
+                    conn.execute("INSERT OR IGNORE INTO arena_progress(user_id,updated_at) VALUES(?,?)", (player.user_id, now))
+                    conn.execute("UPDATE arena_progress SET highest_unlocked=MAX(highest_unlocked,?), total_wins=total_wins+1, updated_at=? WHERE user_id=?", (min(10, arena_number + 1), now, player.user_id))
+                    conn.execute("INSERT OR IGNORE INTO arena_badges(user_id,level,earned_at) VALUES(?,?,?)", (player.user_id, arena_number, now))
+                    delta = reward
             if score == 1:
                 wins, losses, draws = own["wins"] + 1, own["losses"], own["draws"]
                 streak = own["win_streak"] + 1
@@ -455,14 +606,19 @@ async def broadcast(game: Game) -> None:
         game.sockets.get(user_id, set()).discard(socket)
 
 
-async def create_game_instance(mode: Literal["friend", "bot", "online"], level: str, white: Player, black: Player | None, time_control: int) -> Game:
+async def create_game_instance(mode: Literal["friend", "bot", "online", "arena"], level: str, white: Player, black: Player | None, time_control: int) -> Game:
     now = time.time()
-    is_ready = mode == "bot" or black is not None
+    is_bot_game = mode in {"bot", "arena"}
+    is_ready = is_bot_game or black is not None
+    arena_number = arena_level_number(level) if mode == "arena" else None
+    arena_name = ARENA_LEVELS[arena_number - 1]["name"] if arena_number else ""
+    opponent_name = f"Бот · {arena_name}" if mode == "arena" else "Бот" if mode == "bot" else ""
     game = Game(
         game_id=uuid.uuid4().hex[:12], mode=mode, level=level, board=chess.Board(), white=white,
-        black=Player("bot", "Компьютер") if mode == "bot" else black,
+        black=Player("bot", opponent_name) if is_bot_game else black,
         status="active" if is_ready else "waiting", time_control=time_control,
-        white_time=time_control * 60, black_time=time_control * 60, turn_started_at=now, started_at=now,
+        white_time=time_control * 60, black_time=0 if mode == "arena" else time_control * 60,
+        turn_started_at=now, started_at=now,
     )
     games[game.game_id] = game
     persist_game(game)
@@ -530,6 +686,43 @@ def negamax(board: chess.Board, depth: int, alpha: int, beta: int, ctx: dict[str
 def choose_bot_move(board: chess.Board, level: str) -> chess.Move:
     moves = ordered_moves(board)
     if not moves: raise ValueError("No legal moves")
+
+    # Ten arena levels: early opponents make intentionally simpler choices;
+    # the top levels use a deeper bounded search so they remain responsive.
+    if level.startswith("arena_"):
+        number = arena_level_number(level) or 1
+        if number == 1: return random.choice(moves[:min(14, len(moves))])
+        if number == 2: return random.choice(moves[:min(10, len(moves))])
+        if number == 3: return random.choice(moves[:min(7, len(moves))])
+        config = {
+            4: (1, 2200, 0.30, 3),
+            5: (2, 5000, 0.55, 2),
+            6: (2, 9000, 0.80, 1),
+            7: (3, 18000, 1.30, 1),
+            8: (3, 32000, 1.90, 1),
+            9: (4, 70000, 3.00, 1),
+            10: (5, 120000, 4.00, 1),
+        }[number]
+        depth, max_nodes, seconds, shortlist = config
+        ctx = {"nodes": 0, "max_nodes": max_nodes, "deadline": time.monotonic() + seconds}
+        scored: list[tuple[int, chess.Move]] = []
+        best_move, best_score = moves[0], -MATE_SCORE
+        try:
+            for move in moves:
+                board.push(move)
+                try:
+                    score = -negamax(board, depth - 1, -MATE_SCORE, MATE_SCORE, ctx, 1)
+                finally:
+                    board.pop()
+                scored.append((score, move))
+                if score > best_score: best_score, best_move = score, move
+        except SearchStopped:
+            pass
+        if number <= 6 and len(scored) > 1:
+            scored.sort(key=lambda item: item[0], reverse=True)
+            return random.choice([move for _, move in scored[:min(shortlist, len(scored))]])
+        return best_move
+
     if level == "beginner": return random.choice(moves[:min(12, len(moves))])
     depth = 2 if level == "medium" else 3
     ctx = {"nodes": 0, "max_nodes": 7000 if level == "medium" else 32000,
@@ -552,7 +745,7 @@ async def make_bot_move(game: Game) -> None:
     """Make one authoritative legal reply for the computer, even if search fails."""
     await asyncio.sleep(0.3)
     async with game.lock:
-        if game.status != "active" or game.mode != "bot" or game.board.turn != chess.BLACK:
+        if game.status != "active" or game.mode not in {"bot", "arena"} or game.board.turn != chess.BLACK:
             return
         board_copy, level = game.board.copy(), game.level
 
@@ -563,12 +756,12 @@ async def make_bot_move(game: Game) -> None:
         move = None
 
     async with game.lock:
-        if game.status != "active" or game.mode != "bot" or game.board.turn != chess.BLACK:
+        if game.status != "active" or game.mode not in {"bot", "arena"} or game.board.turn != chess.BLACK:
             return
 
         white_left, black_left = game_time(game)
         game.white_time, game.black_time = white_left, black_left
-        if black_left <= 0:
+        if game.mode != "arena" and black_left <= 0:
             game.status = "finished"
             game.result = "1-0"
             finalize_game(game)
@@ -600,7 +793,7 @@ async def timer_loop(game: Game) -> None:
             async with game.lock:
                 if game.status != "active": break
                 white_left, black_left = game_time(game)
-                active_left = white_left if game.board.turn == chess.WHITE else black_left
+                active_left = white_left if (game.mode == "arena" or game.board.turn == chess.WHITE) else black_left
                 if active_left <= 0:
                     loser = game.board.turn
                     game.white_time, game.black_time = white_left, black_left
@@ -608,7 +801,9 @@ async def timer_loop(game: Game) -> None:
                     game.result = "0-1" if loser == chess.WHITE else "1-0"
                     finalize_game(game)
                 else:
-                    pass
+                    game.white_time, game.black_time = white_left, black_left
+                    game.turn_started_at = time.time()
+                    persist_game(game)
             await broadcast(game)
     except asyncio.CancelledError:
         raise
@@ -646,10 +841,16 @@ def restore_games() -> None:
                 game_id=row["game_id"], mode=row["mode"], level=row["level"], board=chess.Board(row["fen"]),
                 white=white, black=black, status=row["status"], result=row["result"], last_move=row["last_move"],
                 history=json.loads(row["history_json"] or "[]"), draw_offer_by=row["draw_offer_by"],
-                time_control=row["time_control"], white_time=row["white_time"], black_time=row["black_time"],
+                time_control=row["time_control"], white_time=row["white_time"],
+                black_time=0 if row["mode"] == "arena" else row["black_time"],
                 turn_started_at=row["turn_started_at"], started_at=row["started_at"],
                 rematch_offer_by=row["rematch_offer_by"], result_recorded=bool(row["result_recorded"]),
             )
+            if game.status == "active":
+                now = time.time()
+                game.disconnects[game.white.user_id] = now
+                if game.black:
+                    game.disconnects[game.black.user_id] = now
             games[game.game_id] = game
         except Exception:
             continue
@@ -670,7 +871,7 @@ async def index() -> FileResponse:
 
 @app.get("/health")
 async def health() -> dict[str, Any]:
-    return {"status": "ok", "service": "ChessOnline Mini App", "version": "2.1.0"}
+    return {"status": "ok", "service": "ChessOnline Mini App", "version": "2.4.0"}
 
 
 @app.get("/api/me")
@@ -918,13 +1119,278 @@ async def analyze_match_move(game_id: str, request: Request, ply: int = -1) -> d
     }
 
 
+def _hint_quota_from_conn(conn: sqlite3.Connection, user_id: str, now: float | None = None) -> dict[str, Any]:
+    now = time.time() if now is None else now
+    cutoff = now - HINT_WINDOW_SECONDS
+    recent_free = conn.execute(
+        "SELECT used_at FROM hint_usage WHERE user_id=? AND source='free' AND used_at>? ORDER BY used_at ASC",
+        (user_id, cutoff),
+    ).fetchall()
+    free_used = len(recent_free)
+    free_remaining = max(0, HINT_FREE_LIMIT - free_used)
+    wallet = conn.execute("SELECT paid_hints FROM hint_wallets WHERE user_id=?", (user_id,)).fetchone()
+    paid_remaining = max(0, int(wallet[0])) if wallet else 0
+    next_free_at = None
+    if free_remaining == 0 and recent_free:
+        next_free_at = float(recent_free[0][0]) + HINT_WINDOW_SECONDS
+    return {
+        "free_limit": HINT_FREE_LIMIT,
+        "free_used": free_used,
+        "free_remaining": free_remaining,
+        "paid_remaining": paid_remaining,
+        "total_remaining": free_remaining + paid_remaining,
+        "next_free_at": next_free_at,
+        "window_seconds": HINT_WINDOW_SECONDS,
+        "pack_size": HINT_PACK_SIZE,
+        "pack_stars": HINT_PACK_STARS,
+    }
+
+
+def hints_quota_for(user_id: str) -> dict[str, Any]:
+    with db() as conn:
+        conn.execute("INSERT OR IGNORE INTO hint_wallets(user_id,paid_hints,updated_at) VALUES(?,0,?)", (user_id, time.time()))
+        return _hint_quota_from_conn(conn, user_id)
+
+
+def consume_hint_credit(user_id: str, game_id: str) -> tuple[str, dict[str, Any]]:
+    now = time.time()
+    with db() as conn:
+        # Serialise concurrent clicks so the free daily allowance cannot be overspent.
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("INSERT OR IGNORE INTO hint_wallets(user_id,paid_hints,updated_at) VALUES(?,0,?)", (user_id, now))
+        quota = _hint_quota_from_conn(conn, user_id, now)
+        if quota["free_remaining"] > 0:
+            source = "free"
+            conn.execute("INSERT INTO hint_usage(user_id,game_id,source,used_at) VALUES(?,?,?,?)", (user_id, game_id, source, now))
+        elif quota["paid_remaining"] > 0:
+            source = "paid"
+            conn.execute("UPDATE hint_wallets SET paid_hints=paid_hints-1,updated_at=? WHERE user_id=? AND paid_hints>0", (now, user_id))
+            if conn.execute("SELECT changes()").fetchone()[0] != 1:
+                raise HTTPException(402, "Подсказки закончились. Купи ещё 3 за 10 ⭐.")
+            conn.execute("INSERT INTO hint_usage(user_id,game_id,source,used_at) VALUES(?,?,?,?)", (user_id, game_id, source, now))
+        else:
+            raise HTTPException(402, "Бесплатные подсказки на сегодня закончились. Купи ещё 3 за 10 ⭐.")
+        return source, _hint_quota_from_conn(conn, user_id, now)
+
+
+def telegram_bot_api(method: str, payload: dict[str, Any]) -> Any:
+    if not BOT_TOKEN:
+        raise RuntimeError("BOT_TOKEN не настроен")
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{BOT_TOKEN}/{method}", data=body,
+        headers={"Content-Type": "application/json"}, method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as response:
+        result = json.loads(response.read().decode("utf-8"))
+    if not result.get("ok"):
+        raise RuntimeError(str(result.get("description") or "Telegram Bot API error"))
+    return result.get("result")
+
+
+def require_internal_payment_auth(request: Request) -> None:
+    if not INTERNAL_API_SECRET:
+        raise HTTPException(503, "На сервере не настроен INTERNAL_API_SECRET.")
+    supplied = request.headers.get("X-Internal-Token", "")
+    if not hmac.compare_digest(supplied, INTERNAL_API_SECRET):
+        raise HTTPException(401, "Недействительный внутренний ключ платежа.")
+
+
+@app.get("/api/hints")
+async def get_hint_quota(request: Request) -> dict[str, Any]:
+    player = request_player(request)
+    return hints_quota_for(player.user_id)
+
+
+@app.post("/api/games/{game_id}/hint")
+async def request_game_hint(game_id: str, request: Request) -> dict[str, Any]:
+    player = request_player(request)
+    game = games.get(game_id)
+    if not game:
+        raise HTTPException(404, "Партия не найдена или сервер ещё не восстановил её.")
+
+    # Avoid spending a hint or CPU time when the player has no balance.
+    quota_before = hints_quota_for(player.user_id)
+    if quota_before["total_remaining"] <= 0:
+        raise HTTPException(402, "Бесплатные подсказки на 24 часа закончились. Купи ещё 3 за 10 ⭐.")
+
+    async with game.lock:
+        color = game.player_color(player.user_id)
+        if color is None:
+            raise HTTPException(403, "Ты не участник этой партии.")
+        if game.status != "active":
+            raise HTTPException(409, "Подсказка доступна только во время активной партии.")
+        if color != game.board.turn:
+            raise HTTPException(409, "Подсказка доступна только в твой ход.")
+        board_snapshot = game.board.copy(stack=False)
+        fen_snapshot = game.board.fen()
+
+    if not any(board_snapshot.legal_moves):
+        raise HTTPException(409, "В этой позиции нет доступных ходов.")
+    try:
+        # The existing expert search is deterministic and always returns a legal move.
+        best_move = await asyncio.to_thread(choose_bot_move, board_snapshot.copy(), "expert")
+    except Exception:
+        best_move = next(iter(board_snapshot.legal_moves), None)
+    if best_move is None or best_move not in board_snapshot.legal_moves:
+        best_move = next(iter(board_snapshot.legal_moves), None)
+    if best_move is None:
+        raise HTTPException(409, "Не удалось найти легальный ход в этой позиции.")
+    best_san = board_snapshot.san(best_move)
+
+    # Re-check position and turn after search. If the opponent moved during analysis,
+    # do not charge a hint for a stale recommendation.
+    async with game.lock:
+        if game.status != "active" or game.player_color(player.user_id) != game.board.turn or game.board.fen() != fen_snapshot:
+            raise HTTPException(409, "Позиция изменилась во время подсказки. Запроси её ещё раз.")
+        source, quota = consume_hint_credit(player.user_id, game_id)
+
+    return {
+        "game_id": game_id, "fen": fen_snapshot, "uci": best_move.uci(),
+        "from": best_move.uci()[:2], "to": best_move.uci()[2:4], "san": best_san,
+        "source": source, "quota": quota,
+    }
+
+
+@app.post("/api/hints/invoice")
+async def create_hint_invoice(request: Request) -> dict[str, Any]:
+    player = request_player(request)
+    # Telegram Stars purchases must be tied to a real Telegram account, not local dev IDs.
+    if not player.user_id.isdigit():
+        raise HTTPException(403, "Покупка подсказок за Stars доступна только внутри Telegram.")
+    if not BOT_TOKEN:
+        raise HTTPException(503, "На сервере не настроен BOT_TOKEN.")
+    if not INTERNAL_API_SECRET:
+        raise HTTPException(503, "Для оплаты настрой INTERNAL_API_SECRET на сервере и у бота.")
+
+    payload = "hintpack_" + uuid.uuid4().hex
+    now = time.time()
+    with db() as conn:
+        conn.execute("UPDATE hint_orders SET status='expired' WHERE status='pending' AND created_at<?", (now - HINT_ORDER_TTL_SECONDS,))
+        conn.execute(
+            "INSERT INTO hint_orders(payload,user_id,hints,amount_stars,status,created_at) VALUES(?,?,?,?, 'pending',?)",
+            (payload, player.user_id, HINT_PACK_SIZE, HINT_PACK_STARS, now),
+        )
+    try:
+        invoice_url = await asyncio.to_thread(
+            telegram_bot_api,
+            "createInvoiceLink",
+            {
+                "title": "3 подсказки ChessOnline",
+                "description": "Ещё три подсказки для шахматных партий.",
+                "payload": payload,
+                "currency": "XTR",
+                "prices": [{"label": "3 подсказки", "amount": HINT_PACK_STARS}],
+            },
+        )
+    except Exception as error:
+        with db() as conn:
+            conn.execute("UPDATE hint_orders SET status='failed' WHERE payload=? AND status='pending'", (payload,))
+        raise HTTPException(502, "Telegram не смог создать счёт Stars. Проверь настройки бота и попробуй позже.") from error
+    return {"invoice_url": str(invoice_url), "hints": HINT_PACK_SIZE, "stars": HINT_PACK_STARS}
+
+
+@app.post("/api/internal/hints/precheckout")
+async def validate_hint_precheckout(body: HintPaymentPreCheckoutBody, request: Request) -> dict[str, Any]:
+    require_internal_payment_auth(request)
+    now = time.time()
+    with db() as conn:
+        row = conn.execute("SELECT user_id,hints,amount_stars,status,created_at FROM hint_orders WHERE payload=?", (body.payload,)).fetchone()
+    valid = bool(
+        row and row["status"] == "pending" and now - float(row["created_at"]) <= HINT_ORDER_TTL_SECONDS
+        and str(row["user_id"]) == body.user_id and body.currency == "XTR"
+        and int(row["amount_stars"]) == body.total_amount == HINT_PACK_STARS
+        and int(row["hints"]) == HINT_PACK_SIZE
+    )
+    if not valid:
+        return {"ok": False, "error_message": "Заказ подсказок недействителен или устарел. Создай новый счёт в ChessOnline."}
+    return {"ok": True}
+
+
+@app.post("/api/internal/hints/complete")
+async def complete_hint_payment(body: HintPaymentCompleteBody, request: Request) -> dict[str, Any]:
+    require_internal_payment_auth(request)
+    now = time.time()
+    with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute(
+            "SELECT payload,user_id FROM hint_orders WHERE telegram_charge_id=?",
+            (body.telegram_payment_charge_id,),
+        ).fetchone()
+        if existing:
+            if str(existing["user_id"]) != body.user_id or existing["payload"] != body.payload:
+                raise HTTPException(409, "Платёж уже привязан к другому заказу.")
+            wallet = conn.execute("SELECT paid_hints FROM hint_wallets WHERE user_id=?", (body.user_id,)).fetchone()
+            return {"status": "already_credited", "paid_remaining": int(wallet[0]) if wallet else 0}
+
+        order = conn.execute("SELECT * FROM hint_orders WHERE payload=?", (body.payload,)).fetchone()
+        valid = bool(
+            order and order["status"] == "pending" and now - float(order["created_at"]) <= HINT_ORDER_TTL_SECONDS
+            and str(order["user_id"]) == body.user_id and body.currency == "XTR"
+            and int(order["amount_stars"]) == body.total_amount == HINT_PACK_STARS
+            and int(order["hints"]) == HINT_PACK_SIZE
+        )
+        if not valid:
+            raise HTTPException(400, "Оплата не соответствует ожидающему заказу подсказок.")
+
+        conn.execute("INSERT OR IGNORE INTO hint_wallets(user_id,paid_hints,updated_at) VALUES(?,0,?)", (body.user_id, now))
+        conn.execute("UPDATE hint_wallets SET paid_hints=paid_hints+?,updated_at=? WHERE user_id=?", (HINT_PACK_SIZE, now, body.user_id))
+        conn.execute(
+            "UPDATE hint_orders SET status='paid',paid_at=?,telegram_charge_id=? WHERE payload=? AND status='pending'",
+            (now, body.telegram_payment_charge_id, body.payload),
+        )
+        wallet = conn.execute("SELECT paid_hints FROM hint_wallets WHERE user_id=?", (body.user_id,)).fetchone()
+    return {"status": "credited", "added": HINT_PACK_SIZE, "paid_remaining": int(wallet[0]) if wallet else HINT_PACK_SIZE}
+
+
+@app.get("/api/arena")
+async def get_arena_progress(request: Request) -> dict[str, Any]:
+    player = request_player(request)
+    return arena_progress_for(player.user_id)
+
+
 @app.post("/api/games")
 async def create_game(body: CreateGameBody, request: Request) -> dict[str, Any]:
     player = request_player(request)
-    if body.time_control not in TIME_CONTROLS: raise HTTPException(400, "Выбери доступное время партии.")
+    if body.mode == "arena":
+        arena_number = arena_level_number(body.level)
+        if not arena_number: raise HTTPException(400, "Неизвестный уровень арены.")
+        progress = arena_progress_for(player.user_id)
+        if arena_number > progress["highest_unlocked"]:
+            raise HTTPException(403, "Сначала победи на предыдущем уровне арены.")
+        # Arena levels have fixed player-only clocks; the bot has no time limit.
+        body.time_control = int(ARENA_LEVELS[arena_number - 1]["time_control"])
+    else:
+        if body.time_control not in TIME_CONTROLS: raise HTTPException(400, "Выбери доступное время партии.")
+        if body.level not in {"beginner", "medium", "expert"} and body.mode == "bot":
+            raise HTTPException(400, "Неизвестная сложность бота.")
     game = await create_game_instance(body.mode, body.level, player, None, body.time_control)
     state = state_for(game, player.user_id)
     return {"game_id": game.game_id, "invite_url": invite_link(game.game_id), "state": state}
+
+
+@app.get("/api/games/active")
+async def active_game(request: Request) -> dict[str, Any] | None:
+    player = request_player(request)
+    candidates = [g for g in games.values() if g.status in {"waiting", "active"} and g.player_color(player.user_id) is not None]
+    if not candidates:
+        return None
+    game = max(candidates, key=lambda item: item.started_at)
+    return {"game_id": game.game_id, "state": state_for(game, player.user_id)}
+
+
+@app.delete("/api/games/{game_id}/invite")
+async def cancel_game_invite(game_id: str, request: Request) -> dict[str, str]:
+    player = request_player(request)
+    game = games.get(game_id)
+    if not game or game.mode != "friend" or game.white.user_id != player.user_id:
+        raise HTTPException(404, "Приглашение не найдено.")
+    async with game.lock:
+        if game.status != "waiting" or game.black is not None:
+            raise HTTPException(409, "Друг уже присоединился. Это приглашение нельзя отменить.")
+        game.status = "cancelled"
+        persist_game(game)
+    return {"status": "cancelled"}
 
 
 @app.post("/api/games/{game_id}/join")
@@ -932,10 +1398,11 @@ async def join_game(game_id: str, request: Request) -> dict[str, Any]:
     player = request_player(request)
     game = games.get(game_id)
     if not game: raise HTTPException(404, "Комната не найдена. Возможно, сервер перезапускался.")
+    if game.status == "cancelled": raise HTTPException(410, "Приглашение отменено создателем. Попроси новую ссылку.")
     async with game.lock:
         existing = game.player_color(player.user_id)
         if existing is None:
-            if game.mode == "bot": raise HTTPException(409, "Это игра против компьютера.")
+            if game.mode in {"bot", "arena"}: raise HTTPException(409, "Это игра против компьютера.")
             if game.black is not None: raise HTTPException(409, "В этой комнате уже есть два игрока.")
             game.black, game.status, game.turn_started_at, game.started_at = player, "active", time.time(), time.time()
             ensure_timer(game)
@@ -997,26 +1464,39 @@ async def matchmaking_cancel(request: Request) -> dict[str, str]:
 async def send_telegram_invite(chat_id: str, game_id: str, inviter_name: str) -> bool:
     if not BOT_TOKEN:
         return False
-    url = invite_link(game_id)
-    payload = {
-        "chat_id": chat_id,
-        "text": f"♟ {inviter_name} приглашает тебя сыграть в ChessOnline!",
-        "reply_markup": {"inline_keyboard": [[{"text": "Принять приглашение", "url": url}]]},
-    }
+    photo_path = WEB_DIR / "chessonline_invite.jpg"
+    if not photo_path.is_file():
+        return False
+    app_url = f"{WEBAPP_URL}/?game={quote(game_id)}" if WEBAPP_URL else invite_link(game_id)
+    caption = (
+        "♟ ТЕБЯ ПРИГЛАШАЮТ В CHESSONLINE!\n\n"
+        "⚔️ Твой друг бросает тебе шахматный вызов!\n"
+        "Готов проверить свои навыки и побороться за победу? 🔥\n\n"
+        f"👑 Игрок: {inviter_name}\n♟ Режим: Игра с другом"
+    )
+    markup = {"inline_keyboard": [[{"text": "♟ ПРИНЯТЬ ВЫЗОВ", "web_app": {"url": app_url}}]]}
     def send() -> bool:
+        boundary = "----ChessOnlineInviteBoundary7MA4YWxkTrZu0gW"
+        chunks: list[bytes] = []
+        def field(name: str, value: str) -> None:
+            chunks.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n".encode("utf-8"))
+        field("chat_id", str(chat_id))
+        field("caption", caption)
+        field("reply_markup", json.dumps(markup, ensure_ascii=False))
+        chunks.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"chessonline_invite.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".encode())
+        chunks.append(photo_path.read_bytes())
+        chunks.append(f"\r\n--{boundary}--\r\n".encode())
         request = urllib.request.Request(
-            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-            headers={"Content-Type": "application/json"}, method="POST",
+            f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto", data=b"".join(chunks),
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"}, method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=8) as response:
+            with urllib.request.urlopen(request, timeout=15) as response:
                 result = json.loads(response.read().decode("utf-8"))
                 return bool(result.get("ok"))
-        except (urllib.error.URLError, TimeoutError, ValueError):
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError):
             return False
     return await asyncio.to_thread(send)
-
 
 @app.post("/api/games/{game_id}/invite/{friend_id}")
 async def notify_friend_invite(game_id: str, friend_id: str, request: Request) -> dict[str, Any]:
@@ -1044,9 +1524,13 @@ async def game_socket(websocket: WebSocket, game_id: str) -> None:
     if game.player_color(player.user_id) is None:
         await websocket.close(code=4403, reason="Not a player in this game"); return
     await websocket.accept()
-    game.sockets.setdefault(player.user_id, set()).add(websocket)
-    game.disconnects.pop(player.user_id, None)
-    if game.status == "active": ensure_timer(game)
+    async with game.lock:
+        game.sockets.setdefault(player.user_id, set()).add(websocket)
+        game.disconnects.pop(player.user_id, None)
+        if game.status == "active" and not game.disconnects:
+            game.turn_started_at = time.time()
+            persist_game(game)
+        if game.status == "active": ensure_timer(game)
     await websocket.send_json({"type": "state", "state": state_for(game, player.user_id)})
     await broadcast(game)
     try:
@@ -1077,7 +1561,7 @@ async def game_socket(websocket: WebSocket, game_id: str) -> None:
                         game.history.append({"san": san, "uci": move.uci(), "color": "white" if color == chess.WHITE else "black", "number": move_number})
                         game.draw_offer_by = None; game.turn_started_at = time.time()
                         outcome_for(game)
-                        should_bot_move = game.mode == "bot" and game.status == "active" and game.board.turn == chess.BLACK
+                        should_bot_move = game.mode in {"bot", "arena"} and game.status == "active" and game.board.turn == chess.BLACK
                         persist_game(game)
                 await broadcast(game)
                 if message: await websocket.send_json({"type": "error", "message": message})
@@ -1093,7 +1577,7 @@ async def game_socket(websocket: WebSocket, game_id: str) -> None:
 
             elif event == "offer_draw":
                 async with game.lock:
-                    if game.mode != "bot" and game.status == "active": game.draw_offer_by = player.user_id; persist_game(game)
+                    if game.mode not in {"bot", "arena"} and game.status == "active": game.draw_offer_by = player.user_id; persist_game(game)
                 await broadcast(game)
 
             elif event == "accept_draw":
@@ -1121,8 +1605,8 @@ async def game_socket(websocket: WebSocket, game_id: str) -> None:
             elif event == "rematch":
                 async with game.lock:
                     if game.status != "finished": continue
-                    if game.mode == "bot":
-                        new_game = await create_game_instance("bot", game.level, player, None, game.time_control)
+                    if game.mode in {"bot", "arena"}:
+                        new_game = await create_game_instance(game.mode, game.level, player, None, game.time_control)
                         for peer in list(game.sockets.get(player.user_id, set())):
                             try: await peer.send_json({"type": "rematch_ready", "game_id": new_game.game_id})
                             except Exception: pass
@@ -1154,8 +1638,12 @@ async def game_socket(websocket: WebSocket, game_id: str) -> None:
     finally:
         game.sockets.get(player.user_id, set()).discard(websocket)
         if not game.sockets.get(player.user_id) and game.status == "active":
-            game.disconnects[player.user_id] = time.time()
-            asyncio.create_task(disconnect_forfeit(game, player.user_id))
+            async with game.lock:
+                if not game.sockets.get(player.user_id) and game.status == "active":
+                    game.white_time, game.black_time = game_time(game)
+                    game.disconnects[player.user_id] = time.time()
+                    persist_game(game)
+            await broadcast(game)
 
 
 @app.post("/api/presence")

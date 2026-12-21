@@ -9,9 +9,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/style.css?v=10">
-  <link rel="stylesheet" href="/assets/signature-ui.css?v=5">
-  <link rel="stylesheet" href="/assets/royal-arena.css?v=7">
+  <link rel="stylesheet" href="/assets/style.css?v=13">
+  <link rel="stylesheet" href="/assets/signature-ui.css?v=6">
+  <link rel="stylesheet" href="/assets/royal-arena.css?v=9">
+  <link rel="stylesheet" href="/assets/chessonline-v13.css?v=9">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -68,21 +69,25 @@
         <span class="home-section-sparkle" aria-hidden="true">✦</span>
       </div>
       <section class="home-mode-grid" aria-label="Режимы игры">
-        <button class="home-mode-card" id="homeOnlineBtn">
-          <span class="home-mode-icon online-mode-icon">♟♟</span><span class="mode-card-arrow">↗</span>
+        <button class="home-mode-card online-card" id="homeOnlineBtn">
+          <span class="home-mode-icon mode-illustration online-mode-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="18" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="2.4"/><path d="M6.8 24h34.4M24 6c5 5.2 7.4 11.2 7.4 18S29 36.8 24 42M24 6c-5 5.2-7.4 11.2-7.4 18S19 36.8 24 42M10.5 13.5c4 3 8.5 4.5 13.5 4.5s9.5-1.5 13.5-4.5M10.5 34.5c4-3 8.5-4.5 13.5-4.5s9.5 1.5 13.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+          <span class="mode-card-arrow" aria-hidden="true">↗</span>
           <strong>Играть онлайн</strong><small>Случайный соперник</small>
         </button>
-        <button class="home-mode-card" id="homeFriendBtn">
-          <span class="home-mode-icon friend-mode-icon">♙</span><span class="mode-card-arrow">↗</span>
+        <button class="home-mode-card friend-card" id="homeFriendBtn">
+          <span class="home-mode-icon mode-illustration friend-mode-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><circle cx="17" cy="16" r="6.5" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="2.2"/><circle cx="32.5" cy="18" r="5.2" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="2"/><path d="M5.5 38c.7-7.2 4.8-11 11.5-11s10.8 3.8 11.5 11H5.5Z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M27.5 29c1.4-1.1 3.1-1.7 5.1-1.7 5.7 0 9 3.4 9.9 9.7H30" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="mode-card-arrow" aria-hidden="true">↗</span>
           <strong>С другом</strong><small>Приглашение по ссылке</small>
         </button>
         <button class="home-mode-card bot-mode-card" id="homeBotBtn">
-          <span class="home-mode-icon bot-mode-icon">♛</span><span class="mode-card-arrow">↗</span>
-          <strong>С компьютером</strong><small>Новичок · Средний · Эксперт</small>
+          <span class="home-mode-icon mode-illustration bot-mode-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M24 6v5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="5.5" r="2.5" fill="currentColor"/><rect x="7" y="13" width="34" height="27" rx="9" fill="currentColor" fill-opacity=".14" stroke="currentColor" stroke-width="2.4"/><path d="M14 13v-2.5M34 13v-2.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18" cy="25" r="3" fill="currentColor"/><circle cx="30" cy="25" r="3" fill="currentColor"/><path d="M17 33h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M3.5 23v7M44.5 23v7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+          <span class="mode-card-arrow" aria-hidden="true">↗</span>
+          <strong>Играть с ботом</strong><small>Новичок · Средний · Эксперт</small>
         </button>
-        <button class="home-mode-card rating-mode-card" data-nav="leaders">
-          <span class="home-mode-icon rating-mode-icon">🏆</span><span class="mode-card-arrow">↗</span>
-          <strong>Мировой рейтинг</strong><small>Сравни свой результат с игроками</small>
+        <button class="home-mode-card arena-mode-card" id="homeArenaBtn">
+          <span class="home-mode-icon mode-illustration arena-mode-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M8 9l31 30M39 9L8 40" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><path d="M7 6l7 2-4 7-5-5 2-4ZM41 6l-7 2 4 7 5-5-2-4ZM7 42l7-2-4-7-5 5 2 4ZM41 42l-7-2 4-7 5 5-2 4Z" fill="currentColor"/><circle cx="24" cy="24" r="7" fill="#182033" stroke="currentColor" stroke-width="2.3"/><path d="M24 18v12M18 24h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+          <span class="mode-card-arrow" aria-hidden="true">↗</span>
+          <strong>Арена ботов</strong><small>10 уровней · награды · рейтинг</small>
         </button>
       </section>
 
@@ -118,11 +123,22 @@
       <div class="leader-list" id="leaderboardList"><div class="empty-state">Загружаем рейтинг...</div></div>
     </section>
 
+    <section class="screen inner-screen arena-screen" id="arenaScreen" hidden>
+      <div class="page-heading"><div><span class="eyebrow">ПРОВЕРЬ СВОЮ СИЛУ</span><h1>Арена ботов</h1><p>Побеждай соперников, открывай новые уровни и собирай значки.</p></div><span class="heading-emblem arena-heading-emblem">⚔</span></div>
+      <div class="arena-summary-card">
+        <div class="arena-summary-top"><div><span class="eyebrow">ТВОЙ ОБЩИЙ РЕЙТИНГ CHESSONLINE</span><strong id="arenaGlobalRating">1200</strong><small>Elo · общий рейтинг</small></div><div class="arena-summary-trophy">🏆</div></div>
+        <div class="arena-summary-stats"><span><b id="arenaTotalWins">0</b><small>ПОБЕД</small></span><span><b id="arenaBadgeCount">0 / 10</b><small>ЗНАЧКОВ</small></span><span><b id="arenaUnlockedCount">1 / 10</b><small>УРОВНЕЙ ОТКРЫТО</small></span></div>
+      </div>
+      <div class="section-title compact-title arena-level-heading"><div><span class="eyebrow">ЛЕСТНИЦА СОПЕРНИКОВ</span><h2>Выбери бота</h2></div><span class="tiny-tag">10 УРОВНЕЙ</span></div>
+      <div class="arena-level-grid" id="arenaLevels"><div class="empty-state">Загружаем арену...</div></div>
+      <p class="arena-footnote">Победа добавляет очки в общий рейтинг ChessOnline и открывает значок уровня. Следующий соперник открывается после победы над предыдущим.</p>
+    </section>
+
     <section class="screen inner-screen" id="profileScreen" hidden>
       <div class="page-heading"><div><span class="eyebrow">ТВОЙ ПУТЬ В CHESSONLINE</span><h1>Мой профиль</h1><p>Результаты, достижения и история роста.</p></div><button class="outline-button" id="editProfileBtn">Изменить</button></div>
-      <div class="profile-hero-card"><div class="profile-avatar" id="profileAvatar"><span>♙</span><img id="profileAvatarImage" alt="" hidden></div><div class="profile-main-info"><strong id="profileName">Игрок</strong><small id="profileUsername">ChessOnline player</small><div class="profile-rank-line"><span class="rank-gem">♛</span><b id="profileRank">Бронза</b><span id="profileRating">1200 Elo</span></div></div><div class="profile-level"><strong id="profileLevel">1</strong><small>УРОВЕНЬ</small></div></div>
+      <div class="profile-hero-card" id="profileHeroCard"><div class="profile-avatar" id="profileAvatar"><span id="profileAvatarFallback">♙</span><img id="profileAvatarImage" alt="" hidden></div><div class="profile-main-info"><strong id="profileName">Игрок</strong><small id="profileUsername">ChessOnline player</small><div class="profile-rank-line"><span class="rank-gem">♛</span><b id="profileRank">Бронза</b><span id="profileRating">1200 Elo</span></div></div><div class="profile-level"><strong id="profileLevel">1</strong><small>УРОВЕНЬ</small></div></div>
       <div class="profile-section-card appearance-card">
-        <div class="section-title compact-title"><div><span class="eyebrow">ТВОЙ ОБРАЗ</span><h2>Аватар и рамка</h2></div><span class="tiny-tag">ПРОФИЛЬ</span></div>
+        <div class="section-title compact-title"><div><span class="eyebrow">ТВОЙ ОБРАЗ</span><h2>Аватар и цвет профиля</h2></div><span class="tiny-tag">ПРОФИЛЬ</span></div>
         <div class="choice-caption">Выбери аватар</div>
         <div class="avatar-choices" id="avatarChoices">
           <button type="button" class="avatar-choice" data-avatar="auto" title="Фото Telegram">TG</button>
@@ -133,7 +149,7 @@
           <button type="button" class="avatar-choice" data-avatar="🐺">🐺</button>
           <button type="button" class="avatar-choice" data-avatar="👑">👑</button>
         </div>
-        <div class="choice-caption frame-caption">Рамка профиля</div>
+        <div class="choice-caption frame-caption">Цвет профиля</div>
         <div class="frame-choices" id="frameChoices">
           <button type="button" class="frame-choice frame-gold selected" data-frame="gold">Золото</button>
           <button type="button" class="frame-choice frame-blue" data-frame="blue">Синяя</button>
@@ -155,22 +171,26 @@
         <div class="setting-row"><div><strong>Объёмная доска</strong><small>Перспектива и глубина шахматной доски</small></div><label class="switch"><input id="threeDToggle" type="checkbox" checked><span></span></label></div>
         <div class="setting-row"><div><strong>Уведомления о ходах и результате</strong><small id="notificationHelp">Показывать системные уведомления, когда приложение свернуто</small></div><label class="switch"><input id="notificationToggle" type="checkbox"><span></span></label></div>
       </div>
-      <div class="settings-card"><div class="setting-heading"><strong>Цвет доски</strong><small>Выбери одну из семи тем</small></div><div class="board-themes" id="boardThemes">
+      <div class="settings-card"><div class="setting-heading"><strong>Цвет доски</strong><small>Выбери одну из трёх тем</small></div><div class="board-themes" id="boardThemes">
         <button data-theme="royal" class="theme-option royal selected"><span class="theme-preview"></span><b>Королевская</b></button>
         <button data-theme="emerald" class="theme-option emerald"><span class="theme-preview"></span><b>Изумрудная</b></button>
-        <button data-theme="classic" class="theme-option classic"><span class="theme-preview"></span><b>Классическая</b></button>
-        <button data-theme="walnut" class="theme-option walnut"><span class="theme-preview"></span><b>Орех</b></button>
-        <button data-theme="slate" class="theme-option slate"><span class="theme-preview"></span><b>Графит</b></button>
         <button data-theme="rose" class="theme-option rose"><span class="theme-preview"></span><b>Розовая</b></button>
-        <button data-theme="ice" class="theme-option ice"><span class="theme-preview"></span><b>Лёд</b></button>
       </div></div>
-      <div class="settings-card"><div class="setting-heading"><strong>Новый комплект фигур</strong><small>Фигуры как на твоём примере</small></div><div class="skin-pieces new-piece-preview" data-piece-preview="classic"></div></div>
+      <div class="settings-card"><div class="setting-heading"><strong>Цвет фигур</strong><small>Выбери один из трёх вариантов</small></div>
+        <div class="piece-color-choices" id="pieceColorChoices">
+          <button type="button" class="piece-color-option selected" data-piece-colors="classic"><span class="piece-color-swatch classic-swatch">♔ ♚</span><b>Белые / чёрные</b></button>
+          <button type="button" class="piece-color-option" data-piece-colors="red-green"><span class="piece-color-swatch red-green-swatch">♔ ♚</span><b>Красные / зелёные</b></button>
+          <button type="button" class="piece-color-option" data-piece-colors="blue-red"><span class="piece-color-swatch blue-red-swatch">♔ ♚</span><b>Синие / красные</b></button>
+        </div>
+        <div class="skin-pieces new-piece-preview" data-piece-preview="classic"></div>
+      </div>
       <div class="settings-card"><div class="setting-heading"><strong>Мой статус</strong><small>Как тебя видят другие игроки</small></div><select id="statusSelect" class="settings-select"><option>Свободен</option><option>Играю</option><option>Не беспокоить</option></select><div class="setting-heading country-heading"><strong>Страна</strong><small>Отображается в профиле</small></div><select id="countrySelect" class="settings-select"><option value="">Не указана</option><option value="RU">🇷🇺 Россия</option><option value="NL">🇳🇱 Нидерланды</option><option value="TJ">🇹🇯 Таджикистан</option><option value="UZ">🇺🇿 Узбекистан</option><option value="KZ">🇰🇿 Казахстан</option><option value="UA">🇺🇦 Украина</option><option value="BY">🇧🇾 Беларусь</option><option value="US">🇺🇸 США</option><option value="GB">🇬🇧 Великобритания</option><option value="DE">🇩🇪 Германия</option><option value="TR">🇹🇷 Турция</option></select></div>
       <div class="settings-note">Все настройки сохраняются в приложении и применяются при следующем запуске.</div>
     </section>
 
     <section class="screen game-screen" id="gameScreen" hidden>
       <div class="game-toolbar"><button class="back-button" id="backHomeBtn">← <span>Меню</span></button><div class="game-mode-label" id="gameModeLabel">ОНЛАЙН-ПАРТИЯ</div><button class="icon-button" id="copyInviteBtn" title="Скопировать приглашение">⤴</button></div>
+      <div class="network-warning" id="networkWarning" role="status" aria-live="polite" hidden><span class="network-warning-symbol" aria-hidden="true">⚠</span><div class="network-warning-copy"><strong id="networkWarningTitle">Интернет работает медленно</strong><small id="networkWarningText">Возможны задержки ходов. Проверь подключение к интернету.</small></div></div>
       <div class="game-layout">
         <section class="board-column">
           <div class="player-strip opponent-strip" id="opponentStrip"><div class="player-avatar" id="opponentAvatar">♟</div><div class="player-details"><strong id="opponentName">Ожидаем соперника</strong><small id="opponentMeta">ОЖИДАЕМ ПОДКЛЮЧЕНИЯ...</small></div><div class="clock-chip" id="opponentClock">10:00</div><span class="player-color-dot black-dot"></span></div>
@@ -178,14 +198,26 @@
           <div class="player-strip self-strip"><div class="player-avatar self-avatar" id="myAvatar">♙</div><div class="player-details"><strong id="myName">Ты</strong><small id="myMeta">БЕЛЫЕ ФИГУРЫ</small></div><div class="clock-chip" id="myClock">10:00</div><span class="player-color-dot white-dot"></span></div>
           <div class="captured-tray" id="capturedTray" aria-live="polite" aria-label="Твои захваты"><span class="captured-title">ТВОИ ЗАХВАТЫ</span><div class="captured-items" id="capturedItems"><span class="captured-empty">Пока ничего не взято</span></div></div>
           <div class="captured-tray opponent-captured-tray" id="opponentCapturedTray" aria-live="polite" aria-label="Захваты соперника"><span class="captured-title">ЗАХВАТЫ СОПЕРНИКА</span><div class="captured-items" id="opponentCapturedItems"><span class="captured-empty">Пока ничего не взято</span></div></div>
-          <div class="reaction-bar" id="reactionBar"><span class="reaction-label">РЕАКЦИИ</span><button data-emoji="👍">👍</button><button data-emoji="🔥">🔥</button><button data-emoji="👏">👏</button><button data-emoji="😂">😂</button><button data-emoji="😮">😮</button><button data-emoji="🤔">🤔</button><button data-emoji="❤️">❤️</button><button data-emoji="😎">😎</button></div>
+          <div class="reaction-bar" id="reactionBar"><span class="reaction-label">РЕАКЦИИ</span><button data-emoji="😂">😂</button><button data-emoji="🔥">🔥</button><button data-emoji="😎">😎</button><button data-emoji="😮">😮</button><button data-emoji="😢">😢</button><button data-emoji="👏">👏</button><button data-emoji="❤️">❤️</button><button data-emoji="😈">😈</button><button data-emoji="🤯">🤯</button><button data-emoji="🏆">🏆</button></div>
         </section>
         <aside class="game-side-panel">
           <div class="status-card"><div class="status-topline"><span class="live-indicator" id="liveIndicator"></span><span id="statusEyebrow">ПАРТИЯ ИДЁТ</span></div><h2 id="gameStatus">Твой ход</h2><p id="statusDescription">Выбери фигуру, затем клетку для хода.</p><div class="reaction-pop" id="reactionPop" hidden></div></div>
+          <div class="hint-card" id="hintCard" hidden>
+            <div class="hint-card-copy"><strong>💡 Подсказка</strong><small id="hintQuotaText">Загружаем количество подсказок…</small><span id="hintMessage" role="status" aria-live="polite"></span></div>
+            <div class="hint-card-actions"><button type="button" class="secondary-button hint-button" id="hintBtn">Показать ход</button><button type="button" class="gold-button hint-buy-button" id="buyHintsBtn" hidden>+3 за 10 ⭐</button></div>
+          </div>
           <div class="invite-card" id="inviteCard" hidden><div class="invite-icon">✉</div><div><strong>Пригласи друга</strong><p>Отправь ссылку — он займёт чёрные фигуры.</p></div><button class="gold-button" id="shareInviteBtn">Пригласить ↗</button></div>
           <div class="moves-card"><div class="section-title compact-title"><div><span class="eyebrow">ИСТОРИЯ</span><h3>Ходы партии</h3></div><span class="move-count" id="moveCount">0</span></div><div class="moves-list" id="movesList"><div class="empty-moves">Пока ни одного хода.<br>Начни партию!</div></div></div>
           <div class="game-controls"><button class="secondary-button" id="offerDrawBtn">Ничья</button><button class="danger-button" id="resignBtn">Сдаться</button></div>
-          <div class="promotion-panel" id="promotionPanel" hidden><span>Выбери превращение</span><div id="promotionChoices"></div></div>
+          <div class="promotion-panel" id="promotionPanel" hidden>
+            <section class="promotion-dialog" role="dialog" aria-modal="true" aria-labelledby="promotionTitle">
+              <span class="eyebrow">ПРЕВРАЩЕНИЕ ПЕШКИ</span>
+              <h2 id="promotionTitle">Выбери фигуру</h2>
+              <p>Пешка дошла до последней горизонтали. По правилам можно выбрать любую из четырёх фигур.</p>
+              <div id="promotionChoices"></div>
+              <button type="button" class="promotion-cancel" id="cancelPromotionBtn">Отмена</button>
+            </section>
+          </div>
           <div class="finished-actions" id="finishedActions" hidden><button class="gold-button" id="rematchBtn">↻ Реванш</button><button class="secondary-button" id="replayCurrentBtn">Посмотреть повтор</button></div>
         </aside>
       </div>
@@ -209,9 +241,9 @@
       <button class="modal-close" data-close="modeSelectorModal">✕</button>
       <span class="eyebrow">ВЫБОР СОПЕРНИКА</span><h2>С кем сыграем?</h2>
       <div class="mode-selector-options">
-        <button class="mode-selector-option" id="playOnlineBtn"><span>♟♟</span><b>Случайный соперник</b><small>Найти игрока онлайн</small></button>
-        <button class="mode-selector-option" id="createFriendBtn"><span>♙</span><b>С другом</b><small>Создать приглашение по ссылке</small></button>
-        <button class="mode-selector-option" id="openBotBtn"><span>♛</span><b>С компьютером</b><small>Новичок · Средний · Эксперт</small></button>
+        <button class="mode-selector-option" id="playOnlineBtn"><span class="mode-art mode-art-online" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="17" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="2.4"/><path d="M7 24h34M24 7c5 5 7 11 7 17s-2 12-7 17M24 7c-5 5-7 11-7 17s2 12 7 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><b>Случайный соперник</b><small>Найти игрока онлайн</small></button>
+        <button class="mode-selector-option" id="createFriendBtn"><span class="mode-art mode-art-friend" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><circle cx="17" cy="16" r="6.5" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="2.2"/><circle cx="32.5" cy="18" r="5.2" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="2"/><path d="M5.5 38c.7-7.2 4.8-11 11.5-11s10.8 3.8 11.5 11H5.5ZM28 37c.8-6.2 4-9.4 9.1-9.4 4.2 0 6.8 3.1 7.4 9.4H28Z" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/></svg></span><b>С другом</b><small>Создать приглашение по ссылке</small></button>
+        <button class="mode-selector-option" id="openBotBtn"><span class="mode-art mode-art-bot" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M24 6v5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="5.5" r="2.5" fill="currentColor"/><rect x="7" y="13" width="34" height="27" rx="9" fill="currentColor" fill-opacity=".14" stroke="currentColor" stroke-width="2.4"/><circle cx="18" cy="25" r="3" fill="currentColor"/><circle cx="30" cy="25" r="3" fill="currentColor"/><path d="M17 33h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></span><b>С ботом</b><small>Новичок · Средний · Эксперт</small></button>
       </div>
     </div></div>
     <div class="modal-backdrop" id="difficultyModal" hidden><div class="modal-card" role="dialog" aria-modal="true"><button class="modal-close" data-close="difficultyModal">✕</button><span class="eyebrow">ВЫБЕРИ СОПЕРНИКА</span><h2>Сложность</h2><div class="level-list"><button class="level-option" data-level="beginner"><span>♙</span><b>Новичок</b><small>Для разминки</small></button><button class="level-option selected" data-level="medium"><span>♘</span><b>Средний</b><small>Баланс атаки и защиты</small></button><button class="level-option" data-level="expert"><span>♛</span><b>Эксперт</b><small>Сильный соперник</small></button></div><button class="gold-button full-button" id="startBotBtn">Начать партию →</button></div></div>
@@ -222,8 +254,8 @@
       <div class="modal-card exit-game-card" role="dialog" aria-modal="true" aria-labelledby="exitGameTitle">
         <span class="eyebrow">ПАРТИЯ НЕ ЗАВЕРШЕНА</span>
         <h2 id="exitGameTitle">Не уходи из игры</h2>
-        <p>Если покинуть онлайн-партию, это будет считаться поражением. Можешь продолжить игру или сдаться и выйти.</p>
-        <div class="exit-game-actions"><button type="button" class="gold-button full-button" id="continueGameBtn">Продолжить игру</button><button type="button" class="danger-button full-button" id="resignAndExitBtn">Сдаться и выйти</button></div>
+        <p id="exitGameDescription">Если покинуть онлайн-партию, это будет считаться поражением. Можешь продолжить игру или сдаться и выйти.</p>
+        <div class="exit-game-actions"><button type="button" class="gold-button full-button" id="continueGameBtn">Продолжить игру</button><button type="button" class="danger-button full-button" id="resignAndExitBtn">Сдаться и выйти</button><button type="button" class="danger-button full-button" id="cancelInviteBtn" hidden>Отменить приглашение и выйти</button></div>
       </div>
     </div>
     <div class="modal-backdrop celebration-backdrop" id="resultModal" hidden>
@@ -241,6 +273,6 @@
       </div>
     </div>
   </main>
-  <script src="/assets/app.js?v=10"></script>
+  <script src="/assets/app.js?v=20"></script>
 </body>
 </html>

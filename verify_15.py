@@ -1,4 +1,4 @@
-"""15 static and protocol-safety release checks for ChessOnline v6.1.
+"""15 static and protocol-safety release checks for ChessOnline v13.
 Run: python verify_15.py
 These checks do not replace a live browser game or Telegram production test.
 """
@@ -55,7 +55,7 @@ check(8, "HTML не содержит повторяющихся id", len(parser.
 # 9: all statically referenced $() ids exist or are deliberately injected by JS.
 html_ids = set(parser.ids)
 js_ids = set(re.findall(r"\$\(['\"]([^'\"]+)['\"]\)", js))
-dynamic_ids = {"modalAddFriend", "resultAnalysisBtn", "resultHomeBtn", "resultRematchBtn", "resultReplayBtn"}
+dynamic_ids = {"modalAddFriend", "pieceSkins", "resultAnalysisBtn", "resultHomeBtn", "resultRematchBtn", "resultReplayBtn"}
 check(9, "JS-ссылки на элементы интерфейса существуют или создаются динамически", (js_ids - html_ids).issubset(dynamic_ids))
 
 # 10–12: fix for Cyrillic header and auth flow.
@@ -66,7 +66,7 @@ check(11, "UTF-8 имя успешно восстанавливается сер
 check(12, "сервер декодирует X-Dev-Name до создания тестового пользователя", "dev_name = unquote(raw_dev_name)" in server and "from urllib.parse import parse_qsl, quote, unquote" in server)
 
 # 13–15: key computer opponent, legal move and Telegram configuration paths.
-check(13, "обработчик создания партии поддерживает режим bot", '@app.post("/api/games")' in server and '"bot"' in server[server.find("async def create_game("):server.find("async def create_game(")+1600])
+check(13, "обработчик создания партии передаёт выбранный режим в фабрику игры", '@app.post("/api/games")' in server and 'create_game_instance(body.mode, body.level, player, None, body.time_control)' in server and 'Literal["friend", "bot", "online"]' in server)
 check(14, "после хода белых сервер запускает ответ компьютера чёрными", "should_bot_move = game.mode == \"bot\"" in server and "await make_bot_move(game)" in server and "move not in game.board.legal_moves" in server)
 check(15, "Telegram-бот требует BOT_TOKEN и публичный HTTPS WEBAPP_URL", 'if not TOKEN:' in bot and 'if not WEBAPP_URL.startswith("https://"):' in bot)
 

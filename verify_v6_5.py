@@ -36,7 +36,7 @@ check('new pieces preview is present in settings', 'new-piece-preview' in HTML a
 check('captured-piece tray exists in game screen', 'id="capturedTray"' in HTML and 'id="capturedItems"' in HTML)
 check('captured-piece counter rebuilds from move history', 'capturedPiecesForPlayer' in JS and 'state.history || []' in JS)
 check('en-passant capture square is handled', "to[0] + from[1]" in JS)
-check('captured-piece icon and count are displayed', 'captured-token' in JS and '×${counts[kind]}' in JS)
+check('captured-piece icon and count are displayed', 'captured-token' in JS and '×${entry.counts[kind]}' in JS)
 check('capture tray has responsive styling', '.captured-tray' in CSS and '@media (max-width:760px)' in CSS)
 check('online exit confirmation modal exists', 'id="exitGameModal"' in HTML)
 check('continue and resign actions are wired', "continueGameBtn" in JS and "resignAndExitBtn" in JS)

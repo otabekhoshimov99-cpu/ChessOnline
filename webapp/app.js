@@ -4,6 +4,8 @@
   const $ = (id) => document.getElementById(id);
   let pieceSvgSequence = 0;
   const levelNames = { beginner:'Новичок', medium:'Средний', expert:'Эксперт' };
+  const arenaLevelNames = { arena_1:'Новичок', arena_2:'Лёгкий', arena_3:'Ученик', arena_4:'Средний', arena_5:'Тактик', arena_6:'Сильный', arena_7:'Мастер', arena_8:'Эксперт', arena_9:'Гроссмейстер', arena_10:'Невозможный' };
+  const arenaLevelTimes = { arena_1:12, arena_2:11, arena_3:10, arena_4:9, arena_5:8, arena_6:7, arena_7:6, arena_8:5, arena_9:4, arena_10:3 };
   const achievements = [
     ['first_game','♟','Первый шаг','Сыграть первую партию'],['first_win','🏆','Первая победа','Выиграть партию'],
     ['ten_wins','⚔','10 побед','Одержать 10 побед'],['fifty_wins','👑','50 побед','Одержать 50 побед'],
@@ -14,20 +16,25 @@
   const settings = {
     sound: localStorage.getItem('chess_sound') !== 'false',
     threeD: localStorage.getItem('chess_3d') !== 'false',
-    theme: localStorage.getItem('chess_theme') || 'royal',
+    theme: ['royal','emerald','rose'].includes(localStorage.getItem('chess_theme')) ? localStorage.getItem('chess_theme') : 'royal',
     time: Number(localStorage.getItem('chess_time') || 10),
     pieceSkin: localStorage.getItem('chess_piece_skin') || 'classic',
+    pieceColors: ['classic','red-green','blue-red'].includes(localStorage.getItem('chess_piece_colors')) ? localStorage.getItem('chess_piece_colors') : 'classic',
     avatar: localStorage.getItem('chess_avatar') || 'auto',
     avatarFrame: localStorage.getItem('chess_avatar_frame') || 'gold',
     notifications: localStorage.getItem('chess_notifications') === 'true',
   };
   let me = null, gameState = null, socket = null, selectedSquare = null, pendingPromotion = [], inviteUrl = '';
+  let arenaProgressCache = null;
+  let hintQuota = null, hintBusy = false, activeHintMove = null;
   let selectedLevel = 'medium', toastTimer = null, connecting = false, queuePoll = null, clockTicker = null;
   // Prevent duplicate/stale clicks while a move is being confirmed by the server.
   let pendingMoveUci = '', pendingMoveTimeout = null;
   let currentScreen = 'home', replayData = null, currentReplayMatchId = null, replayColor = 'white';
   let pendingExitTarget = null, allowScreenExit = false, leaveAfterResign = false, exitLeaveTimer = null;
   let stateReceivedAt = Date.now(), lastFen = '', reconnectTimer = null, reconnectAttempts = 0, reconnectEnabled = true;
+  // Active WebSocket round-trip monitor. The server already answers {type:'ping'} with {type:'pong'}.
+  let networkPingTimer = null, pendingNetworkPingAt = 0, networkRttSamples = [], slowNetworkCount = 0, healthyNetworkCount = 0;
   let lastAnimatedMoveKey = '', resultShownGameId = '', activeAnalysisMatchId = '', activeAnalysisPly = 0;
   const devUser = (() => {
     let value = localStorage.getItem('chessonline_dev_user');
@@ -68,6 +75,7 @@
     tg.onEvent('fullscreenChanged', updateViewportClass);
   }
   window.addEventListener('resize', updateViewportClass);
+  window.addEventListener('offline', () => { if (networkWarningAllowed()) setNetworkWarning('offline'); });
   window.visualViewport?.addEventListener('resize', updateViewportClass);
   window.addEventListener('orientationchange', () => setTimeout(updateViewportClass, 160));
   updateViewportClass();
@@ -96,6 +104,70 @@
     const pill = $('connectionPill'); pill.classList.toggle('offline', !connected);
     $('connectionText').textContent = label || (connected ? 'СОЕДИНЕНИЕ АКТИВНО' : 'НЕТ СОЕДИНЕНИЯ');
   }
+  function networkWarningAllowed() {
+    return Boolean(gameState && !['bot','arena'].includes(gameState.mode) && ['active', 'waiting'].includes(gameState.status));
+  }
+  function setNetworkWarning(kind, detail = '') {
+    const panel = $('networkWarning');
+    if (!panel) return;
+    if (!kind || !networkWarningAllowed()) {
+      panel.hidden = true;
+      panel.classList.remove('is-poor', 'is-offline');
+      return;
+    }
+    panel.hidden = false;
+    panel.classList.toggle('is-offline', kind === 'offline');
+    panel.classList.toggle('is-poor', kind === 'poor');
+    $('networkWarningTitle').textContent = kind === 'offline' ? 'Соединение потеряно' : kind === 'poor' ? 'Очень слабое интернет-соединение' : 'Интернет работает медленно';
+    $('networkWarningText').textContent = detail || (kind === 'offline'
+      ? 'Переподключаемся к серверу. Не закрывай партию.'
+      : 'Возможны задержки ходов. Проверь подключение к интернету.');
+  }
+  function resetNetworkMonitor() {
+    if (networkPingTimer) { clearInterval(networkPingTimer); networkPingTimer = null; }
+    pendingNetworkPingAt = 0;
+    networkRttSamples = [];
+    slowNetworkCount = 0;
+    healthyNetworkCount = 0;
+  }
+  function recordNetworkLatency(rtt) {
+    const value = Math.max(0, Math.round(rtt));
+    networkRttSamples.push(value);
+    if (networkRttSamples.length > 5) networkRttSamples.shift();
+    const average = Math.round(networkRttSamples.reduce((sum, item) => sum + item, 0) / networkRttSamples.length);
+    slowNetworkCount = value >= 350 ? slowNetworkCount + 1 : Math.max(0, slowNetworkCount - 1);
+    healthyNetworkCount = value <= 220 ? healthyNetworkCount + 1 : 0;
+
+    if (value >= 700 || average >= 700) {
+      setNetworkWarning('poor', `Задержка связи около ${average} мс. Ходы могут приходить с опозданием.`);
+      healthyNetworkCount = 0;
+    } else if (slowNetworkCount >= 2 || average >= 450) {
+      setNetworkWarning('slow', `Задержка связи около ${average} мс. Ходы могут приходить с опозданием.`);
+      healthyNetworkCount = 0;
+    } else if (healthyNetworkCount >= 3) {
+      setNetworkWarning('');
+    }
+  }
+  function sendNetworkPing(targetSocket) {
+    if (socket !== targetSocket || targetSocket.readyState !== WebSocket.OPEN || !networkWarningAllowed()) return;
+    const now = performance.now();
+    if (pendingNetworkPingAt) {
+      const waiting = now - pendingNetworkPingAt;
+      if (waiting < 8000) return;
+      pendingNetworkPingAt = 0;
+      recordNetworkLatency(Math.min(waiting, 1500));
+    }
+    pendingNetworkPingAt = now;
+    try { targetSocket.send(JSON.stringify({ type: 'ping' })); }
+    catch (_) { pendingNetworkPingAt = 0; setNetworkWarning('offline'); }
+  }
+  function startNetworkMonitor(targetSocket) {
+    resetNetworkMonitor();
+    setNetworkWarning('');
+    if (!networkWarningAllowed()) return;
+    sendNetworkPing(targetSocket);
+    networkPingTimer = setInterval(() => sendNetworkPing(targetSocket), 4000);
+  }
   function flag(code) { return countryFlags[code] || '🌍'; }
   function avatarMarkup(player, fallback = '♙') {
     const frame = ['gold','blue','emerald','crimson','none'].includes(player?.avatar_frame) ? player.avatar_frame : 'gold';
@@ -112,13 +184,14 @@
     document.querySelectorAll('.nav-item').forEach(button => button.classList.toggle('active', button.dataset.nav === name));
   }
   function showScreen(name) {
-    if (name !== 'game' && currentScreen === 'game' && gameState?.status === 'active' && gameState.mode !== 'bot' && !allowScreenExit) {
+    if (name !== 'game' && currentScreen === 'game' && !['bot','arena'].includes(gameState?.mode) && (gameState?.status === 'active' || gameState?.status === 'waiting') && !allowScreenExit) {
       pendingExitTarget = name;
+      configureExitDialog(gameState.status === 'waiting');
       showModal('exitGameModal');
       return false;
     }
     if (allowScreenExit) allowScreenExit = false;
-    const screens = ['home','friends','leaders','profile','settings','game','replay'];
+    const screens = ['home','friends','leaders','arena','profile','settings','game','replay'];
     screens.forEach(key => {
       const el = $(`${key}Screen`); if (!el) return;
       const active = key === name; el.hidden = !active; el.classList.toggle('active', active);
@@ -191,24 +264,76 @@
   function applyProfileAppearance() {
     if (!me) return;
     const avatarMap = {'♙':'♙','♞':'♞','♛':'♛','🦊':'🦊','🐺':'🐺','👑':'👑'};
-    const useTelegramPhoto = settings.avatar === 'auto' && Boolean(me.avatar_url);
-    const chosenAvatar = avatarMap[settings.avatar] || '♙';
-    $('topAvatarFallback').hidden = useTelegramPhoto;
-    $('topAvatarFallback').textContent = settings.avatar === 'auto' ? '♙' : chosenAvatar;
-    $('topAvatarImage').hidden = !useTelegramPhoto;
-    if (useTelegramPhoto) $('topAvatarImage').src = me.avatar_url;
-    const profileFallback = $('profileAvatar').querySelector('span');
-    profileFallback.hidden = useTelegramPhoto;
-    profileFallback.textContent = settings.avatar === 'auto' ? '♙' : chosenAvatar;
-    $('profileAvatarImage').hidden = !useTelegramPhoto;
-    if (useTelegramPhoto) $('profileAvatarImage').src = me.avatar_url;
+    const allowedAvatars = ['auto', ...Object.keys(avatarMap)];
+    const allowedFrames = ['gold','blue','emerald','crimson','none'];
+    const avatar = allowedAvatars.includes(settings.avatar) ? settings.avatar : 'auto';
+    const frame = allowedFrames.includes(settings.avatarFrame) ? settings.avatarFrame : 'gold';
+    settings.avatar = avatar;
+    settings.avatarFrame = frame;
+
+    const useTelegramPhoto = avatar === 'auto' && Boolean(me.avatar_url);
+    const chosenAvatar = avatarMap[avatar] || '♙';
+    const setAvatar = (fallback, image) => {
+      fallback.hidden = useTelegramPhoto;
+      fallback.textContent = avatar === 'auto' ? '♙' : chosenAvatar;
+      image.hidden = !useTelegramPhoto;
+      if (useTelegramPhoto && image.src !== me.avatar_url) image.src = me.avatar_url;
+      if (!useTelegramPhoto) image.removeAttribute('src');
+    };
+    setAvatar($('topAvatarFallback'), $('topAvatarImage'));
+    setAvatar($('profileAvatarFallback'), $('profileAvatarImage'));
+
     ['topAvatar','profileAvatar'].forEach(id => {
-      const el = $(id); el.classList.remove('frame-gold','frame-blue','frame-emerald','frame-crimson','frame-none');
-      el.classList.add(`frame-${settings.avatarFrame}`);
+      const el = $(id);
+      el.classList.remove('frame-gold','frame-blue','frame-emerald','frame-crimson','frame-none');
+      el.classList.add(`frame-${frame}`);
+      el.dataset.avatarStyle = avatar;
+      el.dataset.avatarFrame = frame;
     });
-    $('avatarChoices')?.querySelectorAll('[data-avatar]').forEach(button => button.classList.toggle('selected', button.dataset.avatar === settings.avatar));
-    $('frameChoices')?.querySelectorAll('[data-frame]').forEach(button => button.classList.toggle('selected', button.dataset.frame === settings.avatarFrame));
+    const hero = $('profileHeroCard');
+    if (hero) {
+      hero.classList.remove('profile-color-gold','profile-color-blue','profile-color-emerald','profile-color-crimson','profile-color-none');
+      hero.classList.add(`profile-color-${frame}`);
+    }
+    $('avatarChoices')?.querySelectorAll('[data-avatar]').forEach(button => {
+      const selected = button.dataset.avatar === avatar;
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    });
+    $('frameChoices')?.querySelectorAll('[data-frame]').forEach(button => {
+      const selected = button.dataset.frame === frame;
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    });
   }
+
+  async function saveProfileAppearance(settingKey, profileField, value) {
+    const previous = settings[settingKey];
+    const storageKey = settingKey === 'avatarFrame' ? 'chess_avatar_frame' : 'chess_avatar';
+    settings[settingKey] = value;
+    localStorage.setItem(storageKey, value);
+    if (me) me[profileField] = value;
+    applyProfileAppearance();
+    try {
+      const payload = profileField === 'avatar_style' ? {avatar_style:value} : {avatar_frame:value};
+      const data = await api('/api/profile', {method:'PATCH', body:JSON.stringify(payload)});
+      if (!data.profile) throw new Error('Сервер не вернул обновлённый профиль.');
+      me = data.profile;
+      settings.avatar = me.avatar_style || settings.avatar;
+      settings.avatarFrame = me.avatar_frame || settings.avatarFrame;
+      localStorage.setItem('chess_avatar', settings.avatar);
+      localStorage.setItem('chess_avatar_frame', settings.avatarFrame);
+      applyProfileAppearance();
+      showToast(settingKey === 'avatar' ? 'Аватар сохранён.' : 'Цвет профиля сохранён.');
+    } catch (error) {
+      settings[settingKey] = previous;
+      if (me) me[profileField] = previous;
+      if (previous == null) localStorage.removeItem(storageKey); else localStorage.setItem(storageKey, previous);
+      applyProfileAppearance();
+      showToast(error.message || 'Не удалось сохранить оформление профиля.');
+    }
+  }
+
   async function loadProfileData() {
     const [stats, history, earned] = await Promise.all([
       api('/api/stats').catch(() => ({ rating_history: [] })),
@@ -250,7 +375,7 @@
       const cls = draw ? 'draw' : won ? 'win' : 'loss';
       const symbol = draw ? '½' : won ? '✓' : '×';
       const delta = Number(match.rating_delta || 0);
-      return `<button class="match-row" data-replay="${escapeHtml(match.match_id)}"><span class="match-result ${cls}">${symbol}</span><span class="match-details"><strong>${escapeHtml(match.opponent_name || 'Соперник')}</strong><small>${match.mode === 'bot' ? 'Компьютер' : 'Онлайн'} · ${new Date(match.created_at * 1000).toLocaleDateString('ru-RU')}</small></span><span class="match-delta ${delta > 0 ? 'positive' : delta < 0 ? 'negative' : ''}">${delta ? `${delta > 0 ? '+' : ''}${delta}` : '—'}</span></button>`;
+      return `<button class="match-row" data-replay="${escapeHtml(match.match_id)}"><span class="match-result ${cls}">${symbol}</span><span class="match-details"><strong>${escapeHtml(match.opponent_name || 'Соперник')}</strong><small>${match.mode === 'arena' ? 'Арена ботов' : match.mode === 'bot' ? 'Бот' : 'Онлайн'} · ${new Date(match.created_at * 1000).toLocaleDateString('ru-RU')}</small></span><span class="match-delta ${delta > 0 ? 'positive' : delta < 0 ? 'negative' : ''}">${delta ? `${delta > 0 ? '+' : ''}${delta}` : '—'}</span></button>`;
     }).join('');
     el.querySelectorAll('[data-replay]').forEach(button => button.addEventListener('click', () => openReplay(button.dataset.replay)));
   }
@@ -263,19 +388,20 @@
 
   function applySettings() {
     const boardPalettes = {
-      royal:['#d8c49e','#72563e'], emerald:['#d3d9bd','#55775f'], classic:['#e4e6e9','#65758a'],
-      walnut:['#e4c69a','#805334'], slate:['#c8d0d9','#596777'], rose:['#f0d7d9','#986b79'], ice:['#e4f0f7','#6a92ad']
+      royal:['#d8c49e','#72563e'], emerald:['#d3d9bd','#55775f'], rose:['#f0d7d9','#986b79']
     };
     const palette = boardPalettes[settings.theme] || boardPalettes.royal;
     document.documentElement.style.setProperty('--sq-light', palette[0]);
     document.documentElement.style.setProperty('--sq-dark', palette[1]);
     document.documentElement.dataset.pieceSkin = settings.pieceSkin;
+    document.documentElement.dataset.pieceColors = settings.pieceColors;
     document.documentElement.dataset.boardTheme = settings.theme;
     $('soundToggle').checked = settings.sound; $('threeDToggle').checked = settings.threeD;
     $('notificationToggle').checked = settings.notifications;
     $('notificationHelp').textContent = ('Notification' in window) ? 'Показывать системные уведомления, когда приложение свернуто' : 'Этот браузер не поддерживает системные уведомления';
     $('notificationToggle').disabled = !('Notification' in window);
     document.querySelectorAll('.theme-option').forEach(button => button.classList.toggle('selected', button.dataset.theme === settings.theme));
+    $('pieceColorChoices')?.querySelectorAll('[data-piece-colors]').forEach(button => button.classList.toggle('selected', button.dataset.pieceColors === settings.pieceColors));
     $('pieceSkins')?.querySelectorAll('[data-skin]').forEach(button => button.classList.toggle('selected', button.dataset.skin === settings.pieceSkin));
     $('timePills').querySelectorAll('button').forEach(button => button.classList.toggle('selected', Number(button.dataset.time) === settings.time));
     $('boardWrap')?.classList.toggle('board-3d', settings.threeD);
@@ -284,7 +410,7 @@
   }
   function persistSetting(key, value) {
     settings[key] = value;
-    const storageKey = key === 'threeD' ? '3d' : key === 'pieceSkin' ? 'piece_skin' : key === 'avatarFrame' ? 'avatar_frame' : key;
+    const storageKey = key === 'threeD' ? '3d' : key === 'pieceSkin' ? 'piece_skin' : key === 'pieceColors' ? 'piece_colors' : key === 'avatarFrame' ? 'avatar_frame' : key;
     localStorage.setItem(`chess_${storageKey}`, String(value));
     applySettings();
   }
@@ -331,6 +457,44 @@
     el.innerHTML = data.players.length ? data.players.map((player, index) => `<button class="leader-row" data-player-id="${escapeHtml(player.user_id)}"><span class="leader-place">${index + 1}</span><span class="list-avatar">${avatarMarkup(player)}</span><span class="leader-person"><strong>${escapeHtml(player.name)}</strong><small>${escapeHtml(rankLabel(player.rating))} · ур. ${player.level || 1}</small></span><span class="leader-score"><strong>${period === 'all' ? player.rating : `${player.score > 0 ? '+' : ''}${player.score}`}</strong><small>${period === 'all' ? 'ELO' : 'ELO ЗА ПЕРИОД'}</small></span></button>`).join('') : '<div class="empty-state">Пока нет игроков в этом рейтинге.</div>';
     el.querySelectorAll('[data-player-id]').forEach(button => button.addEventListener('click', () => openPlayerProfile(button.dataset.playerId)));
   }
+
+  async function loadArena() {
+    const data = await api('/api/arena');
+    arenaProgressCache = data;
+
+    // Support both the v14.9 and v15.0 markup while mixed cached files are in use.
+    const ratingNode = $('arenaGlobalRating') || document.querySelector('.arena-summary-top strong');
+    if (ratingNode) ratingNode.textContent = String(data.global_rating ?? me?.rating ?? 1200);
+    const winsNode = $('arenaTotalWins');
+    if (winsNode) winsNode.textContent = String(data.total_wins || 0);
+    const badgesNode = $('arenaBadgeCount');
+    if (badgesNode) badgesNode.textContent = `${(data.badges || []).length} / 10`;
+    const unlockedNode = $('arenaUnlockedCount');
+    if (unlockedNode) unlockedNode.textContent = `${data.highest_unlocked || 1} / 10`;
+    const el = $('arenaLevels') || document.querySelector('.arena-level-grid');
+    if (!el) {
+      showToast('Не найден контейнер списка уровней. Обнови файлы интерфейса.');
+      return;
+    }
+    const levels = Array.isArray(data.levels) ? data.levels : [];
+    el.innerHTML = levels.length ? levels.map(level => `
+      <button type="button" class="arena-level-card ${level.unlocked ? 'unlocked' : 'locked'} ${level.earned ? 'earned' : ''}" data-arena-level="${level.number}" ${level.unlocked ? '' : 'disabled'}>
+        <span class="arena-level-icon">${level.earned ? '🏅' : escapeHtml(level.icon)}</span>
+        <span class="arena-level-copy"><strong>${level.number}. ${escapeHtml(level.name)}</strong><small>${escapeHtml(level.description)}</small><small class="arena-level-time">⏱ ${Number(level.time_control || arenaLevelTimes[level.id] || 10)} мин тебе · бот без таймера</small></span>
+        <span class="arena-level-reward">+${Number(level.reward || 0)} к рейтингу${level.earned ? ' · значок получен' : ''}</span>
+      </button>`).join('') : '<div class="empty-state">Уровни арены пока недоступны. Обнови страницу.</div>';
+    el.querySelectorAll('[data-arena-level]:not([disabled])').forEach(button => button.addEventListener('click', () => createGame('arena', `arena_${button.dataset.arenaLevel}`)));
+  }
+  async function openArena() {
+    showScreen('arena');
+    const levelsNode = $('arenaLevels') || document.querySelector('.arena-level-grid');
+    if (levelsNode) levelsNode.innerHTML = '<div class="empty-state">Загружаем арену...</div>';
+    try { await loadArena(); }
+    catch (error) {
+      if (levelsNode) levelsNode.innerHTML = `<div class="empty-state">${escapeHtml(error.message || 'Не удалось загрузить арену.')}</div>`;
+      else showToast(error.message || 'Не удалось открыть список уровней.');
+    }
+  }
   async function openPlayerProfile(userId) {
     try {
       const data = await api(`/api/profile/${encodeURIComponent(userId)}`); const p = data.profile;
@@ -354,7 +518,7 @@
 
   function syncExitProtection(state = gameState) {
     if (!tg) return;
-    const protect = Boolean(state && state.status === 'active' && state.mode !== 'bot');
+    const protect = Boolean(state && state.status === 'active' && !['bot','arena'].includes(state.mode));
     try {
       if (protect) tg.enableClosingConfirmation?.();
       else tg.disableClosingConfirmation?.();
@@ -365,15 +529,57 @@
     } catch (_) {}
   }
 
+  function configureExitDialog(waiting) {
+    const title = $('exitGameTitle');
+    const description = $('exitGameDescription');
+    const resign = $('resignAndExitBtn');
+    const cancelInvite = $('cancelInviteBtn');
+    if (waiting) {
+      title.textContent = 'Друг ещё не присоединился';
+      description.textContent = 'Остаться и ждать — приглашение продолжит работать. Отменить приглашение — старая ссылка станет недействительной.';
+      resign.hidden = true;
+      cancelInvite.hidden = false;
+      $('continueGameBtn').textContent = 'Остаться и ждать';
+    } else {
+      title.textContent = 'Не уходи из игры';
+      description.textContent = 'Если покинуть онлайн-партию, это будет считаться поражением. Можешь продолжить игру или сдаться и выйти.';
+      resign.hidden = false;
+      cancelInvite.hidden = true;
+      $('continueGameBtn').textContent = 'Продолжить игру';
+    }
+  }
+
   function requestLeaveGame() {
     if (currentScreen !== 'game') return showScreen('home');
-    if (gameState?.status === 'active' && gameState.mode !== 'bot') {
+    if (gameState?.mode === 'friend' && gameState?.status === 'waiting') {
       pendingExitTarget = 'home';
+      configureExitDialog(true);
+      showModal('exitGameModal');
+      return;
+    }
+    if (gameState?.status === 'active' && !['bot','arena'].includes(gameState.mode)) {
+      pendingExitTarget = 'home';
+      configureExitDialog(false);
       showModal('exitGameModal');
       return;
     }
     showHome();
     clearGameUrl();
+  }
+
+  async function cancelInviteAndLeaveGame() {
+    const gameId = gameState?.game_id;
+    try {
+      if (gameId) await api(`/api/games/${encodeURIComponent(gameId)}/invite`, {method:'DELETE'});
+      allowScreenExit = true;
+      hideModal('exitGameModal');
+      showHome();
+      clearGameUrl();
+      gameState = null;
+      inviteUrl = '';
+      syncExitProtection(null);
+      showToast('Приглашение отменено. Старая ссылка больше не работает.');
+    } catch (error) { showToast(error.message); }
   }
 
   function finishLeaveAfterResign() {
@@ -404,7 +610,7 @@
 
   // Game flow
   function showGame() { showScreen('game'); $('bottomNav').hidden = true; }
-  function showHome() { showScreen('home'); selectedSquare = null; pendingPromotion = []; clearPendingMove(); reconnectEnabled = false; if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; } if (socket) { socket.close(); socket = null; } }
+  function showHome() { showScreen('home'); selectedSquare = null; pendingPromotion = []; $('promotionPanel').hidden = true; clearPendingMove(); resetNetworkMonitor(); setNetworkWarning(''); reconnectEnabled = false; if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; } if (socket) { socket.close(); socket = null; } }
   function getStartGameId() {
     const params = new URLSearchParams(location.search);
     const queryId = params.get('game'); if (queryId) return queryId;
@@ -419,11 +625,100 @@
   function clearGameUrl() {
     const url = new URL(location.href); url.searchParams.delete('game'); history.replaceState({}, '', url.toString()); localStorage.removeItem('chessonline_active_game');
   }
+  function renderHintControls() {
+    const card = $('hintCard');
+    if (!card) return;
+    const visible = Boolean(gameState && gameState.status === 'active');
+    card.hidden = !visible;
+    if (!visible) return;
+    const hintButton = $('hintBtn');
+    const buyButton = $('buyHintsBtn');
+    const quotaText = $('hintQuotaText');
+    const message = $('hintMessage');
+    const quota = hintQuota;
+    const myTurn = Boolean(gameState.is_my_turn);
+    if (hintButton) hintButton.disabled = hintBusy || !myTurn || !quota || Number(quota.total_remaining || 0) <= 0;
+    if (hintButton) hintButton.textContent = hintBusy ? 'Ищем ход…' : 'Показать ход';
+    if (quotaText) {
+      if (!quota) quotaText.textContent = 'Загружаем количество подсказок…';
+      else if (quota.free_remaining > 0) quotaText.textContent = `Бесплатно: ${quota.free_remaining} из 3 за 24 часа${quota.paid_remaining ? ` · куплено: ${quota.paid_remaining}` : ''}`;
+      else if (quota.paid_remaining > 0) quotaText.textContent = `Купленных подсказок осталось: ${quota.paid_remaining}`;
+      else quotaText.textContent = 'Бесплатные попытки закончились. Ещё 3 подсказки — 10 ⭐.';
+    }
+    if (buyButton) buyButton.hidden = !quota || (quota.free_remaining > 0 || quota.paid_remaining > 0);
+    if (message && activeHintMove && activeHintMove.game_id === gameState.game_id && activeHintMove.fen === gameState.fen) {
+      message.textContent = `Рекомендуемый ход: ${activeHintMove.san} (${activeHintMove.uci.slice(0,2)} → ${activeHintMove.uci.slice(2,4)})`;
+    } else if (message && !activeHintMove) {
+      message.textContent = myTurn ? 'Подсказка подсветит один сильный ход.' : 'Подсказка доступна в твой ход.';
+    }
+  }
+
+  async function refreshHintQuota() {
+    try {
+      hintQuota = await api('/api/hints');
+      renderHintControls();
+      return hintQuota;
+    } catch (error) {
+      showToast(error.message || 'Не удалось загрузить подсказки.');
+      return null;
+    }
+  }
+
+  async function requestHint() {
+    if (!gameState || gameState.status !== 'active') return;
+    if (!gameState.is_my_turn) { showToast('Подсказка доступна только в твой ход.'); return; }
+    if (hintBusy) return;
+    hintBusy = true; renderHintControls();
+    try {
+      const data = await api(`/api/games/${encodeURIComponent(gameState.game_id)}/hint`, {method:'POST', body:'{}'});
+      if (!gameState || gameState.game_id !== data.game_id || gameState.fen !== data.fen) {
+        await refreshHintQuota();
+        showToast('Позиция уже изменилась. Подсказка не применена.');
+        return;
+      }
+      activeHintMove = {game_id:data.game_id, fen:data.fen, uci:data.uci, san:data.san};
+      hintQuota = data.quota;
+      renderBoard(); renderHintControls();
+      showToast(`Подсказка: ${data.san}. Ход подсвечен на доске.`);
+    } catch (error) {
+      await refreshHintQuota();
+      showToast(error.message || 'Не удалось получить подсказку.');
+    } finally {
+      hintBusy = false; renderHintControls();
+    }
+  }
+
+  async function buyHintPack() {
+    if (!tg || typeof tg.openInvoice !== 'function') {
+      showToast('Покупка подсказок за Telegram Stars доступна только внутри Telegram.');
+      return;
+    }
+    const button = $('buyHintsBtn');
+    if (button) { button.disabled = true; button.textContent = 'Создаём счёт…'; }
+    try {
+      const invoice = await api('/api/hints/invoice', {method:'POST', body:'{}'});
+      tg.openInvoice(invoice.invoice_url, (status) => {
+        if (status === 'paid' || status === 'pending') {
+          showToast(status === 'paid' ? 'Оплата принята. Начисляем 3 подсказки…' : 'Платёж обрабатывается. Подсказки появятся после подтверждения.');
+          setTimeout(() => refreshHintQuota(), 1200);
+          setTimeout(() => refreshHintQuota(), 4000);
+        } else if (status === 'failed') {
+          showToast('Telegram не завершил оплату. Попробуй ещё раз.');
+        }
+      });
+    } catch (error) {
+      showToast(error.message || 'Не удалось создать счёт на оплату.');
+    } finally {
+      if (button) { button.disabled = false; button.textContent = '+3 за 10 ⭐'; }
+    }
+  }
+
   async function createGame(mode, level = 'medium') {
     if (connecting) return; connecting = true; setConnection(false, 'СОЗДАЁМ ПАРТИЮ');
     try {
-      const data = await api('/api/games', {method:'POST', body:JSON.stringify({mode, level, time_control:settings.time})});
-      inviteUrl = data.invite_url || ''; gameState = data.state; openGameUrl(data.game_id); showGame(); renderState(gameState); connectSocket(data.game_id); return data;
+      const arenaTime = mode === 'arena' ? Number(arenaProgressCache?.levels?.find(item => item.id === level)?.time_control || arenaLevelTimes[level] || 10) : settings.time;
+      const data = await api('/api/games', {method:'POST', body:JSON.stringify({mode, level, time_control:arenaTime})});
+      inviteUrl = data.invite_url || ''; gameState = data.state; openGameUrl(data.game_id); showGame(); renderState(gameState); refreshHintQuota(); connectSocket(data.game_id); return data;
     } catch (error) { showToast(error.message); setConnection(false, 'НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ'); }
     finally { connecting = false; }
   }
@@ -433,7 +728,7 @@
       let data;
       try { data = await api(`/api/games/${encodeURIComponent(gameId)}/join`, {method:'POST', body:'{}'}); }
       catch (joinError) { data = await api(`/api/games/${encodeURIComponent(gameId)}`); }
-      inviteUrl = data.state?.invite_url || ''; gameState = data.state; openGameUrl(gameId); showGame(); renderState(gameState); connectSocket(gameId);
+      inviteUrl = data.state?.invite_url || ''; gameState = data.state; openGameUrl(gameId); showGame(); renderState(gameState); refreshHintQuota(); connectSocket(gameId);
     } catch (error) { showToast(error.message); setConnection(false, 'НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ'); clearGameUrl(); }
     finally { connecting = false; }
   }
@@ -450,7 +745,7 @@
     finally { connecting = false; }
   }
   async function openMatchedGame(gameId) {
-    try { const data = await api(`/api/games/${encodeURIComponent(gameId)}`); gameState = data.state; inviteUrl = data.state.invite_url || ''; openGameUrl(gameId); showGame(); renderState(gameState); connectSocket(gameId); }
+    try { const data = await api(`/api/games/${encodeURIComponent(gameId)}`); gameState = data.state; inviteUrl = data.state.invite_url || ''; openGameUrl(gameId); showGame(); renderState(gameState); refreshHintQuota(); connectSocket(gameId); }
     catch (e) { showToast(e.message); }
   }
   async function cancelMatchmaking() {
@@ -459,7 +754,9 @@
     hideModal('queueModal');
   }
   function connectSocket(gameId) {
-    clearPendingMove(); selectedSquare = null; pendingPromotion = [];
+    resetNetworkMonitor();
+    setNetworkWarning('');
+    clearPendingMove(); selectedSquare = null; pendingPromotion = []; $('promotionPanel').hidden = true;
     lastFen = gameState?.fen || '';
     reconnectEnabled = false;
     if (socket) { socket.close(); }
@@ -469,10 +766,16 @@
     const params = new URLSearchParams(); if (telegramInitData()) params.set('init_data', telegramInitData()); else { params.set('dev_id', devUser); if (devName()) params.set('dev_name', devName()); }
     const thisSocket = new WebSocket(`${protocol}//${location.host}/ws/${encodeURIComponent(gameId)}?${params.toString()}`);
     socket = thisSocket;
-    thisSocket.addEventListener('open', () => { reconnectAttempts = 0; setConnection(true, 'СОЕДИНЕНИЕ АКТИВНО'); });
+    thisSocket.addEventListener('open', () => { reconnectAttempts = 0; setConnection(true, 'СОЕДИНЕНИЕ АКТИВНО'); startNetworkMonitor(thisSocket); });
     thisSocket.addEventListener('message', event => {
       let message; try { message = JSON.parse(event.data); } catch (_) { return; }
-      if (message.type === 'state') {
+      if (message.type === 'pong') {
+        if (pendingNetworkPingAt) {
+          const rtt = performance.now() - pendingNetworkPingAt;
+          pendingNetworkPingAt = 0;
+          recordNetworkLatency(rtt);
+        }
+      } else if (message.type === 'state') {
         const previousStatus = gameState?.status;
         const previousGameFen = gameState?.fen || '';
         const newFen = message.state?.fen || '';
@@ -489,8 +792,9 @@
           const outcome = resultText(gameState.result, gameState.my_color);
           dispatchNotification(outcome === 'Победа!' ? 'Победа в ChessOnline!' : outcome === 'Поражение' ? 'Партия завершена' : 'Ничья в ChessOnline', `Партия с ${gameState.players?.[gameState.my_color === 'white' ? 'black' : 'white']?.name || 'соперником'} завершена.`);
         }
-        if (boardChanged || (previousStatus && previousStatus !== gameState.status)) { selectedSquare = null; pendingPromotion = []; }
+        if (boardChanged || (previousStatus && previousStatus !== gameState.status)) { selectedSquare = null; pendingPromotion = []; activeHintMove = null; }
         renderState(gameState);
+        renderHintControls();
         if (previousStatus !== 'finished' && gameState.status === 'finished') loadMe();
         if (leaveAfterResign && gameState.status === 'finished') finishLeaveAfterResign();
       } else if (message.type === 'error') {
@@ -513,11 +817,13 @@
     });
     thisSocket.addEventListener('close', event => {
       if (socket !== thisSocket) return;
+      resetNetworkMonitor();
       setConnection(false, event.code === 4401 ? 'ОТКРОЙ ЧЕРЕЗ TELEGRAM' : 'ПЕРЕПОДКЛЮЧЕНИЕ');
+      if (event.code !== 4401 && event.code !== 4403 && event.code !== 4404) setNetworkWarning('offline');
       if (!reconnectEnabled || event.code === 4401 || event.code === 4403 || event.code === 4404 || !gameState || gameState.status === 'finished') return;
       if (reconnectAttempts < 20) { reconnectAttempts += 1; reconnectTimer = setTimeout(() => connectSocket(gameId), Math.min(3000, 800 * reconnectAttempts)); }
     });
-    thisSocket.addEventListener('error', () => setConnection(false, 'ОШИБКА СОЕДИНЕНИЯ'));
+    thisSocket.addEventListener('error', () => { setConnection(false, 'ОШИБКА СОЕДИНЕНИЯ'); setNetworkWarning('offline'); });
   }
   function countPieces(fen) { return (fen.split(' ')[0].match(/[prnbqk]/gi) || []).length; }
   function animateCapture() { const wrap = $('boardWrap'); if (!wrap) return; wrap.classList.remove('capture-flash'); void wrap.offsetWidth; wrap.classList.add('capture-flash'); setTimeout(() => wrap.classList.remove('capture-flash'), 500); }
@@ -531,7 +837,7 @@
       pop.style.animation = 'none';
       void pop.offsetWidth;
       pop.style.animation = '';
-      setTimeout(() => { pop.hidden = true; }, 1350);
+      setTimeout(() => { pop.hidden = true; }, 2800);
     }
     showToast(isMine ? `Ты отправил ${emoji}` : `${senderName} отправил ${emoji}`);
   }
@@ -635,7 +941,7 @@
   function pieceSvgMarkup(piece) {
     const color = piece === piece.toUpperCase() ? 'white' : 'black';
     const kind = piece.toLowerCase();
-    return `<img class="piece-image" src="/assets/pieces/${color}-${kind}.png" alt="" draggable="false">`;
+    return `<img class="piece-image ${color}-piece-image" src="/assets/pieces/${color}-${kind}.png?v=14.3" alt="" draggable="false">`;
   }
 
   function initializePiecePreviews() {
@@ -677,6 +983,12 @@
     const animateMove = Boolean(gameState.last_move && moveKey !== lastAnimatedMoveKey && (gameState.history?.length || 0) > 0);
     if (animateMove) lastAnimatedMoveKey = moveKey;
     renderBoardAt($('chessboard'), gameState.fen, color, gameState.legal_moves || [], selectedSquare, gameState.last_move, true, animateMove);
+    if (activeHintMove && activeHintMove.game_id === gameState.game_id && activeHintMove.fen === gameState.fen) {
+      const fromSquare = $('chessboard').querySelector(`[data-square="${activeHintMove.uci.slice(0,2)}"]`);
+      const toSquare = $('chessboard').querySelector(`[data-square="${activeHintMove.uci.slice(2,4)}"]`);
+      fromSquare?.classList.add('hint-square-from');
+      toSquare?.classList.add('hint-square-to');
+    }
     const files = color === 'black' ? 'hgfedcba'.split('') : 'abcdefgh'.split('');
     const ranks = color === 'black' ? ['1','2','3','4','5','6','7','8'] : ['8','7','6','5','4','3','2','1'];
     $('leftCoords').innerHTML = ranks.map(x=>`<span>${x}</span>`).join(''); $('bottomCoords').innerHTML = files.map(x=>`<span>${x}</span>`).join('');
@@ -695,6 +1007,20 @@
     if (selectedSquare) {
       if (square === selectedSquare) { selectedSquare = null; renderBoard(); return; }
       const candidates = legalMoves.filter(move => uciFrom(move) === selectedSquare && uciTo(move) === square);
+      const movingPiece = pieces[selectedSquare];
+      const reachesLastRank = movingPiece?.toLowerCase() === 'p' && (square[1] === '1' || square[1] === '8');
+      if (reachesLastRank) {
+        // Promotion must be an explicit choice. Prefer the server's four legal UCI
+        // promotion moves; reconstruct the standard suffixes only as a safe fallback.
+        let promotionMoves = candidates.filter(move => move.length === 5 && ['q','r','b','n'].includes(move[4]));
+        if (!promotionMoves.length) {
+          const fromTo = selectedSquare + square;
+          promotionMoves = ['q','r','b','n'].map(piece => fromTo + piece).filter(move => legalMoves.includes(move));
+        }
+        if (promotionMoves.length) { showPromotion(promotionMoves); return; }
+        showToast('Не удалось получить варианты превращения. Обнови позицию и попробуй ещё раз.');
+        selectedSquare = null; renderBoard(); return;
+      }
       if (candidates.length > 1) { showPromotion(candidates); return; }
       if (candidates.length === 1) { sendMove(candidates[0]); return; }
       if (piece && pieceColor(piece) === gameState.my_color) {
@@ -733,16 +1059,30 @@
     }
   }
   function showPromotion(moves) {
-    pendingPromotion = moves; const choices = $('promotionChoices'); choices.innerHTML = '';
-    moves.forEach(move => {
+    const names = {q:'Ферзь',r:'Ладья',b:'Слон',n:'Конь'};
+    const order = {q:0,r:1,b:2,n:3};
+    pendingPromotion = [...moves].filter(move => typeof move === 'string' && move.length === 5 && names[move[4]])
+      .sort((a,b) => order[a[4]] - order[b[4]]);
+    if (!pendingPromotion.length) {
+      showToast('Нет доступных вариантов превращения. Обнови позицию и попробуй ещё раз.');
+      return;
+    }
+    const choices = $('promotionChoices'); choices.innerHTML = '';
+    pendingPromotion.forEach(move => {
       const button = document.createElement('button'); button.className='promotion-choice'; button.type='button';
       const promoPiece = gameState?.my_color === 'black' ? move[4] : move[4].toUpperCase();
       const icon = document.createElement('span'); icon.className = `piece ${promoPiece === promoPiece.toUpperCase() ? 'white-piece' : 'black-piece'}`;
       icon.innerHTML = pieceSvgMarkup(promoPiece); button.appendChild(icon);
-      button.setAttribute('aria-label', `Превратить пешку в ${({q:'ферзя',r:'ладью',b:'слона',n:'коня'})[move[4]] || 'фигуру'}`);
+      const label = document.createElement('span'); label.className = 'promotion-choice-label'; label.textContent = names[move[4]]; button.appendChild(label);
+      button.setAttribute('aria-label', `Превратить пешку в ${names[move[4]].toLowerCase()}`);
       button.addEventListener('click',()=>sendMove(move)); choices.appendChild(button);
     });
     $('promotionPanel').hidden = false;
+    $('cancelPromotionBtn').onclick = () => {
+      pendingPromotion = []; $('promotionPanel').hidden = true; renderBoard();
+    };
+    $('promotionPanel').setAttribute('aria-label', 'Выбор превращения пешки');
+    choices.querySelector('button')?.focus();
   }
   function renderHistory(history) {
     const list = $('movesList'); $('moveCount').textContent = String(history.length); list.innerHTML = '';
@@ -759,20 +1099,29 @@
   function formatClock(seconds) { const total=Math.max(0,Math.ceil(seconds)); return `${Math.floor(total/60)}:${String(total%60).padStart(2,'0')}`; }
   function renderClocks() {
     if (!gameState) return;
-    const elapsed = gameState.status === 'active' ? (Date.now()-stateReceivedAt)/1000 : 0;
+    const elapsed = gameState.status === 'active' && !gameState.is_paused ? (Date.now()-stateReceivedAt)/1000 : 0;
     let white = Number(gameState.white_time), black = Number(gameState.black_time);
-    if (gameState.status === 'active') { if (gameState.turn === 'white') white=Math.max(0,white-elapsed); else black=Math.max(0,black-elapsed); }
-    const my = gameState.my_color === 'black' ? black : white, opp = gameState.my_color === 'black' ? white : black;
-    $('myClock').textContent=formatClock(my); $('opponentClock').textContent=formatClock(opp);
-    $('myClock').classList.toggle('low',my<30); $('opponentClock').classList.toggle('low',opp<30);
+    if (gameState.status === 'active') {
+      if (gameState.turn === 'white') white=Math.max(0,white-elapsed);
+      else if (gameState.mode !== 'arena') black=Math.max(0,black-elapsed);
+    }
+    const my = gameState.my_color === 'black' ? black : white;
+    const opp = gameState.my_color === 'black' ? white : black;
+    $('myClock').textContent=formatClock(my);
+    $('opponentClock').hidden = gameState.mode === 'arena';
+    if (gameState.mode !== 'arena') $('opponentClock').textContent=formatClock(opp);
+    $('myClock').classList.toggle('low',my<30);
+    $('opponentClock').classList.toggle('low',gameState.mode !== 'arena' && opp<30);
   }
   function renderState(state) {
     if (!state) return; stateReceivedAt=Date.now();
+    if (state.status === 'finished' || ['bot','arena'].includes(state.mode)) { resetNetworkMonitor(); setNetworkWarning(''); }
     const myColor=state.my_color||'white', opponentColor=myColor==='white'?'black':'white';
-    const opponent=state.players?.[opponentColor], meInGame=state.players?.[myColor], isBot=state.mode==='bot';
-    $('gameModeLabel').textContent = isBot ? `ИГРА С КОМПЬЮТЕРОМ · ${(levelNames[state.level]||'СРЕДНИЙ').toUpperCase()}` : state.mode==='online' ? 'СЛУЧАЙНЫЙ СОПЕРНИК' : 'ОНЛАЙН-ПАРТИЯ';
-    $('opponentName').textContent=opponent?.name||(isBot?'Компьютер':'Ожидаем соперника');
-    $('opponentMeta').textContent=isBot?`УРОВЕНЬ: ${(levelNames[state.level]||'СРЕДНИЙ').toUpperCase()}`:(opponent?'СОПЕРНИК · В СЕТИ':'ОЖИДАЕМ ПОДКЛЮЧЕНИЯ...');
+    const opponent=state.players?.[opponentColor], meInGame=state.players?.[myColor], isArena=state.mode==='arena', isBot=['bot','arena'].includes(state.mode);
+    const botLevelName = isArena ? (arenaLevelNames[state.level] || 'АРЕНА') : (levelNames[state.level] || 'СРЕДНИЙ');
+    $('gameModeLabel').textContent = isArena ? `АРЕНА БОТОВ · УРОВЕНЬ ${state.arena_level || ''}` : isBot ? `ИГРА С БОТОМ · ${botLevelName.toUpperCase()}` : state.mode==='online' ? 'СЛУЧАЙНЫЙ СОПЕРНИК' : 'ОНЛАЙН-ПАРТИЯ';
+    $('opponentName').textContent=opponent?.name||(isBot?'Бот':'Ожидаем соперника');
+    $('opponentMeta').textContent=isArena?`АРЕНА · ${botLevelName.toUpperCase()} · БЕЗ ТАЙМЕРА`:isBot?`УРОВЕНЬ: ${botLevelName.toUpperCase()}`:(opponent?'СОПЕРНИК · В СЕТИ':'ОЖИДАЕМ ПОДКЛЮЧЕНИЯ...');
     $('myName').textContent=meInGame?.name||currentUserName(); $('myMeta').textContent=myColor==='white'?'БЕЛЫЕ ФИГУРЫ':'ЧЁРНЫЕ ФИГУРЫ';
     $('opponentAvatar').textContent=opponentColor==='white'?'♙':'♟'; $('myAvatar').textContent=myColor==='white'?'♙':'♟';
     $('inviteCard').hidden=!(state.mode==='friend'&&state.waiting_for_opponent&&myColor==='white');
@@ -780,6 +1129,8 @@
     $('promotionPanel').hidden=pendingPromotion.length===0; $('finishedActions').hidden=state.status!=='finished';
     if (state.status==='waiting') {
       $('statusEyebrow').textContent='КОМНАТА СОЗДАНА'; $('gameStatus').textContent='Ждём друга'; $('statusDescription').textContent='Скопируй приглашение и отправь его сопернику. Когда он подключится, партия начнётся.'; $('liveIndicator').style.background='#e7bd72';
+    } else if (state.is_paused) {
+      $('statusEyebrow').textContent='ПАРТИЯ ПРИОСТАНОВЛЕНА'; $('gameStatus').textContent='Ждём переподключения'; $('statusDescription').textContent='Ходы и часы сохранены. Партия продолжится после возвращения игроков.'; $('liveIndicator').style.background='#e7bd72';
     } else if(state.status==='finished') {
       $('statusEyebrow').textContent='ПАРТИЯ ЗАВЕРШЕНА'; $('gameStatus').textContent=resultText(state.result,myColor); $('gameStatus').closest('.status-card').classList.toggle('victory', resultText(state.result,myColor)==='Победа!'); $('statusDescription').textContent='Партия сохранена. Можно посмотреть повтор или сыграть ещё.'; $('liveIndicator').style.background='#8b98aa';
       $('rematchBtn').textContent=state.rematch_offer_by&&state.rematch_offer_by!==meInGame?.id?'Принять реванш':'↻ Реванш';
@@ -788,6 +1139,7 @@
     }
     if(state.draw_offer_by&&state.status==='active') { const ownId=meInGame?.id; $('statusDescription').textContent=state.draw_offer_by===ownId?'Ты предложил ничью. Ожидаем ответ соперника.':'Соперник предлагает ничью. Нажми «Ничья», чтобы принять.'; }
     renderBoard(); renderHistory(state.history||[]); renderCapturedTray(state); renderClocks();
+    renderHintControls();
     syncExitProtection(state);
     if (state.status === 'finished' && !leaveAfterResign) openResultExperience(state);
   }
@@ -815,7 +1167,7 @@
     const outcome = resultText(state.result, state.my_color || 'white');
     const kind = outcome === 'Победа!' ? 'win' : outcome === 'Поражение' ? 'loss' : 'draw';
     const opponentColor = state.my_color === 'white' ? 'black' : 'white';
-    const opponent = state.players?.[opponentColor]?.name || (state.mode === 'bot' ? 'Компьютер' : 'Соперник');
+    const opponent = state.players?.[opponentColor]?.name || (['bot','arena'].includes(state.mode) ? 'Бот' : 'Соперник');
     let delta = 0, rating = me?.rating ?? 1200;
     try {
       const [historyData, profileData] = await Promise.all([api('/api/history'), api('/api/me')]);
@@ -825,7 +1177,7 @@
     } catch (_) {}
     const icon = kind === 'win' ? '♛' : kind === 'loss' ? '♞' : '½';
     const title = kind === 'win' ? 'ПОБЕДА!' : kind === 'loss' ? 'ПОРАЖЕНИЕ' : 'НИЧЬЯ';
-    const deltaMarkup = state.mode === 'bot' ? '<span class="rating-neutral">Тренировочная партия</span>' : `<span class="rating-before">${rating - delta}</span><b class="rating-delta ${delta > 0 ? 'positive' : delta < 0 ? 'negative' : ''}">${delta > 0 ? '+' : ''}${delta}</b><span class="rating-after">${rating} Elo</span>`;
+    const deltaMarkup = state.mode === 'arena' ? (kind === 'win' ? `<span class="rating-delta positive">+${delta} к общему рейтингу</span><span class="rating-after">Твой рейтинг: ${rating} Elo</span><span class="rating-neutral">${arenaLevelNames[state.level] || 'Уровень арены'} · значок в коллекции</span>` : '<span class="rating-neutral">За победу в Арене начисляются очки общего рейтинга.</span>') : state.mode === 'bot' ? '<span class="rating-neutral">Тренировочная партия</span>' : `<span class="rating-before">${rating - delta}</span><b class="rating-delta ${delta > 0 ? 'positive' : delta < 0 ? 'negative' : ''}">${delta > 0 ? '+' : ''}${delta}</b><span class="rating-after">${rating} Elo</span>`;
     $('resultContent').innerHTML = `
       <div class="result-celebration ${kind}"><div class="result-sparkles" aria-hidden="true">✦　✧　✦</div><div class="result-emblem">${icon}</div><span class="eyebrow">CHESSONLINE · РЕЗУЛЬТАТ ПАРТИИ</span><h2>${title}</h2><p>${kind === 'win' ? 'Отличная игра! Ты одержал победу.' : kind === 'loss' ? 'Партия завершена. Каждый матч помогает стать сильнее.' : 'Соперники сыграли вничью.'}</p></div>
       <div class="result-opponent">Соперник <strong>${escapeHtml(opponent)}</strong></div>
@@ -892,7 +1244,7 @@
   // Click bindings and navigation
   document.querySelectorAll('[data-nav]').forEach(button=>button.addEventListener('click',async()=>{
     const nav=button.dataset.nav; if (showScreen(nav) === false) return;
-    if(nav==='friends')await loadFriends();if(nav==='leaders')await loadLeaderboard('all');if(nav==='profile'){await loadMe();showScreen('profile');}if(nav==='settings')applySettings();
+    if(nav==='friends')await loadFriends();if(nav==='leaders')await loadLeaderboard('all');if(nav==='arena')await loadArena();if(nav==='profile'){await loadMe();showScreen('profile');}if(nav==='settings')applySettings();
   }));
   $('brandHome').addEventListener('click',()=>showScreen('home'));
   if (tg?.onEvent) tg.onEvent('backButtonClicked', requestLeaveGame);
@@ -901,6 +1253,7 @@
   $('homeOnlineBtn').addEventListener('click',startMatchmaking);
   $('homeFriendBtn').addEventListener('click',()=>createGame('friend'));
   $('homeBotBtn').addEventListener('click',()=>showModal('difficultyModal'));
+  $('homeArenaBtn').addEventListener('click',openArena);
   $('createFriendBtn').addEventListener('click',()=>{hideModal('modeSelectorModal');createGame('friend');});
   $('openBotBtn').addEventListener('click',()=>{hideModal('modeSelectorModal');showModal('difficultyModal');});
   document.querySelectorAll('.level-option').forEach(button=>button.addEventListener('click',()=>{selectedLevel=button.dataset.level;document.querySelectorAll('.level-option').forEach(x=>x.classList.toggle('selected',x===button));}));
@@ -917,6 +1270,8 @@
   $('rematchBtn').addEventListener('click',openRematch);
   $('replayCurrentBtn').addEventListener('click',()=>{if(gameState?.game_id)openReplay(gameState.game_id);});
   document.querySelectorAll('#reactionBar button').forEach(button=>button.addEventListener('click',()=>{if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:'reaction',emoji:button.dataset.emoji}));}));
+  $('hintBtn')?.addEventListener('click', requestHint);
+  $('buyHintsBtn')?.addEventListener('click', buyHintPack);
   $('leaderTabs').querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>{ $('leaderTabs').querySelectorAll('button').forEach(x=>x.classList.toggle('selected',x===button));loadLeaderboard(button.dataset.period).catch(e=>showToast(e.message));}));
   $('searchPlayersBtn').addEventListener('click',()=>searchPlayers().catch(e=>showToast(e.message)));$('playerSearch').addEventListener('keydown',e=>{if(e.key==='Enter')searchPlayers().catch(err=>showToast(err.message));});
   $('openProfileTop').addEventListener('click',async()=>{await loadMe();showScreen('profile');});
@@ -924,16 +1279,14 @@
   $('saveProfileBtn').addEventListener('click',async()=>{const name=$('editNameInput').value.trim();if(name.length<2){showToast('Имя должно содержать минимум два символа.');return;}try{const data=await api('/api/profile',{method:'PATCH',body:JSON.stringify({name})});me=data.profile;if(!telegramInitData())localStorage.setItem('chessonline_dev_name',name);await loadMe();hideModal('editProfileModal');showToast('Имя сохранено.');}catch(e){showToast(e.message);}});
   $('soundToggle').addEventListener('change',e=>persistSetting('sound',e.target.checked));$('threeDToggle').addEventListener('change',e=>persistSetting('threeD',e.target.checked));
   $('boardThemes').querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>persistSetting('theme',button.dataset.theme)));
-  $('pieceSkins').querySelectorAll('[data-skin]').forEach(button=>button.addEventListener('click',()=>persistSetting('pieceSkin',button.dataset.skin)));
-  $('avatarChoices').querySelectorAll('[data-avatar]').forEach(button=>button.addEventListener('click',async()=>{
-    const value=button.dataset.avatar; persistSetting('avatar',value);
-    try { const data=await api('/api/profile',{method:'PATCH',body:JSON.stringify({avatar_style:value})}); me=data.profile; applyProfileAppearance(); showToast('Аватар сохранён.'); }
-    catch(e){showToast(e.message);}
+  $('pieceSkins')?.querySelectorAll('[data-skin]').forEach(button=>button.addEventListener('click',()=>persistSetting('pieceSkin',button.dataset.skin)));
+  $('pieceColorChoices')?.querySelectorAll('[data-piece-colors]').forEach(button=>button.addEventListener('click',()=>persistSetting('pieceColors',button.dataset.pieceColors)));
+  $('cancelInviteBtn').addEventListener('click', cancelInviteAndLeaveGame);
+  $('avatarChoices').querySelectorAll('[data-avatar]').forEach(button=>button.addEventListener('click',()=>{
+    saveProfileAppearance('avatar','avatar_style',button.dataset.avatar);
   }));
-  $('frameChoices').querySelectorAll('[data-frame]').forEach(button=>button.addEventListener('click',async()=>{
-    const value=button.dataset.frame; persistSetting('avatarFrame',value);
-    try { const data=await api('/api/profile',{method:'PATCH',body:JSON.stringify({avatar_frame:value})}); me=data.profile; applyProfileAppearance(); showToast('Рамка профиля сохранена.'); }
-    catch(e){showToast(e.message);}
+  $('frameChoices').querySelectorAll('[data-frame]').forEach(button=>button.addEventListener('click',()=>{
+    saveProfileAppearance('avatarFrame','avatar_frame',button.dataset.frame);
   }));
   $('notificationToggle').addEventListener('change',event=>setNotificationsEnabled(event.target.checked));
   $('closeResultBtn').addEventListener('click',()=>hideModal('resultModal'));
@@ -950,5 +1303,7 @@
   clockTicker=setInterval(renderClocks,250);
   applySettings();
   loadMe();
-  const startId=getStartGameId(); if(startId)joinGame(startId);
+  const startId=getStartGameId();
+  if(startId) joinGame(startId);
+  else api('/api/games/active').then(data => { if (data?.game_id) joinGame(data.game_id); }).catch(() => {});
 })();
