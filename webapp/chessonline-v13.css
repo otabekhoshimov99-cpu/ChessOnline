@@ -452,3 +452,16 @@ button { -webkit-tap-highlight-color: transparent; }
   .hint-card-actions { width:100%; }
   .hint-card-actions button { flex:1; }
 }
+
+
+/* Online matchmaking v4: time picker and queue countdown */
+.online-time-card > p { color: var(--muted, #aeb9ca); font-size: 12px; line-height: 1.5; margin: 10px 0; }
+.online-time-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 16px 0 12px; }
+.online-time-option { min-height: 48px; border: 1px solid rgba(220,190,135,.22); border-radius: 13px; background: rgba(255,255,255,.045); color: #f4ead8; font-weight: 800; font-size: 13px; }
+.online-time-option.selected { border-color: #e7bd72; background: linear-gradient(135deg, rgba(220,177,99,.25), rgba(220,177,99,.09)); box-shadow: inset 0 0 0 1px rgba(231,189,114,.25); color: #ffe0a6; }
+.online-any-time { grid-column: 1 / -1; min-height: 52px; border-color: rgba(83,211,157,.42); color: #a7f1cf; }
+.online-any-time.selected { border-color: #63dca8; background: rgba(36,164,111,.18); color: #b7ffdc; }
+.online-time-note { min-height: 38px; padding: 10px 12px; border: 1px solid rgba(99,220,168,.2); border-radius: 12px; background: rgba(29,125,86,.1); color: #b8d9ca !important; }
+.queue-countdown { margin: 16px auto 8px; color: #f4d18c; font-size: clamp(32px, 8vw, 42px); line-height: 1; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+.queue-deadline-note { display: block; color: var(--muted, #aeb9ca); font-size: 10px; line-height: 1.45; margin: 0 0 14px; }
+@media (max-width: 380px) { .online-time-grid { gap: 6px; } .online-time-option { min-height: 44px; font-size: 12px; } }

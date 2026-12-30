@@ -241,9 +241,10 @@ class Game:
 
 games: dict[str, Game] = {}
 timer_tasks: dict[str, asyncio.Task] = {}
-match_queue: dict[str, int] = {}
+match_queue: dict[str, dict[str, Any]] = {}
 match_found: dict[str, str] = {}
 matchmaking_lock = asyncio.Lock()
+MATCHMAKING_TIMEOUT_SECONDS = 180
 
 
 class CreateGameBody(BaseModel):
@@ -265,7 +266,8 @@ class FriendRequest(BaseModel):
 
 
 class MatchmakingBody(BaseModel):
-    time_control: int = Field(default=10, ge=1, le=30)
+    # None means any time control.
+    time_control: int | None = Field(default=10, ge=1, le=30)
 
 
 class HintPaymentPreCheckoutBody(BaseModel):
@@ -585,11 +587,20 @@ def finalize_game(game: Game) -> None:
 
 
 def outcome_for(game: Game) -> None:
-    outcome = game.board.outcome(claim_draw=True)
-    if outcome is None:
+    """Finish on checkmate first; only automatic draws end without a claim."""
+    if game.status != "active":
         return
+
+    if game.board.is_checkmate():
+        # The side to move is the side that has just been checkmated.
+        game.result = "0-1" if game.board.turn == chess.WHITE else "1-0"
+    else:
+        outcome = game.board.outcome(claim_draw=False)
+        if outcome is None:
+            return
+        game.result = outcome.result()
+
     game.status = "finished"
-    game.result = outcome.result()
     finalize_game(game)
 
 
@@ -1421,35 +1432,93 @@ async def get_game(game_id: str, request: Request) -> dict[str, Any]:
     return {"state": state_for(game, player.user_id)}
 
 
+def cleanup_expired_match_queue(now: float | None = None) -> set[str]:
+    """Remove queue entries that have waited for three minutes."""
+    current = time.time() if now is None else now
+    expired: set[str] = set()
+    for user_id, entry in list(match_queue.items()):
+        queued_at = float(entry.get("queued_at", current)) if isinstance(entry, dict) else current
+        if current - queued_at >= MATCHMAKING_TIMEOUT_SECONDS:
+            match_queue.pop(user_id, None)
+            expired.add(user_id)
+    return expired
+
+
+def queue_times_compatible(first: int | None, second: int | None) -> bool:
+    """Any-time searches can pair with every time control; fixed times must match."""
+    return first is None or second is None or first == second
+
+
 @app.post("/api/matchmaking")
 async def matchmaking(body: MatchmakingBody, request: Request) -> dict[str, Any]:
     player = request_player(request)
-    if body.time_control not in TIME_CONTROLS: raise HTTPException(400, "Выбери доступное время партии.")
+    if body.time_control is not None and body.time_control not in TIME_CONTROLS:
+        raise HTTPException(400, "Выбери доступное время партии или вариант «Любое время».")
+    now = time.time()
     async with matchmaking_lock:
+        cleanup_expired_match_queue(now)
         match_found.pop(player.user_id, None)
         match_queue.pop(player.user_id, None)
-        opponent_id = next((uid for uid, queued_time in match_queue.items() if uid != player.user_id and queued_time == body.time_control and profile_row(uid)), None)
+
+        opponent_id = None
+        opponent_entry = None
+        for queued_id, entry in match_queue.items():
+            if queued_id == player.user_id:
+                continue
+            other_time = entry.get("time_control") if isinstance(entry, dict) else entry
+            if not queue_times_compatible(body.time_control, other_time):
+                continue
+            row = profile_row(queued_id)
+            # Ignore a player who stopped sending requests and is no longer online.
+            if not row or now - float(row.get("last_seen", 0)) > 60:
+                continue
+            opponent_id, opponent_entry = queued_id, entry
+            break
+
         if opponent_id:
             match_queue.pop(opponent_id, None)
             opponent = player_by_id(opponent_id)
-            if not opponent: return {"waiting": True}
-            game = await create_game_instance("online", "medium", opponent, player, body.time_control)
+            if not opponent:
+                match_queue[player.user_id] = {"time_control": body.time_control, "queued_at": now}
+                return {"waiting": True, "remaining_seconds": MATCHMAKING_TIMEOUT_SECONDS}
+
+            opponent_time = opponent_entry.get("time_control") if isinstance(opponent_entry, dict) else opponent_entry
+            if body.time_control is None and opponent_time is not None:
+                actual_time = int(opponent_time)
+            elif body.time_control is not None:
+                actual_time = int(body.time_control)
+            elif opponent_time is not None:
+                actual_time = int(opponent_time)
+            else:
+                actual_time = 10
+
+            game = await create_game_instance("online", "medium", opponent, player, actual_time)
             match_found[opponent_id] = game.game_id
             match_found[player.user_id] = game.game_id
             await broadcast(game)
             return {"waiting": False, "game_id": game.game_id, "state": state_for(game, player.user_id)}
-        match_queue[player.user_id] = body.time_control
-    return {"waiting": True}
+
+        match_queue[player.user_id] = {"time_control": body.time_control, "queued_at": now}
+    return {"waiting": True, "remaining_seconds": MATCHMAKING_TIMEOUT_SECONDS}
 
 
 @app.get("/api/matchmaking")
 async def matchmaking_status(request: Request) -> dict[str, Any]:
     player = request_player(request)
+    now = time.time()
     async with matchmaking_lock:
+        expired_ids = cleanup_expired_match_queue(now)
         game_id = match_found.pop(player.user_id, None)
         if game_id and game_id in games:
             return {"waiting": False, "game_id": game_id, "state": state_for(games[game_id], player.user_id)}
-        return {"waiting": player.user_id in match_queue}
+        if player.user_id in expired_ids:
+            return {"waiting": False, "expired": True}
+        entry = match_queue.get(player.user_id)
+        if entry is None:
+            return {"waiting": False, "expired": True}
+        queued_at = float(entry.get("queued_at", now)) if isinstance(entry, dict) else now
+        remaining = max(0, MATCHMAKING_TIMEOUT_SECONDS - int(now - queued_at))
+        return {"waiting": True, "remaining_seconds": remaining}
 
 
 @app.delete("/api/matchmaking")

@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/assets/style.css?v=13">
   <link rel="stylesheet" href="/assets/signature-ui.css?v=6">
   <link rel="stylesheet" href="/assets/royal-arena.css?v=9">
-  <link rel="stylesheet" href="/assets/chessonline-v13.css?v=9">
+  <link rel="stylesheet" href="/assets/chessonline-v13.css?v=10">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -247,7 +247,8 @@
       </div>
     </div></div>
     <div class="modal-backdrop" id="difficultyModal" hidden><div class="modal-card" role="dialog" aria-modal="true"><button class="modal-close" data-close="difficultyModal">✕</button><span class="eyebrow">ВЫБЕРИ СОПЕРНИКА</span><h2>Сложность</h2><div class="level-list"><button class="level-option" data-level="beginner"><span>♙</span><b>Новичок</b><small>Для разминки</small></button><button class="level-option selected" data-level="medium"><span>♘</span><b>Средний</b><small>Баланс атаки и защиты</small></button><button class="level-option" data-level="expert"><span>♛</span><b>Эксперт</b><small>Сильный соперник</small></button></div><button class="gold-button full-button" id="startBotBtn">Начать партию →</button></div></div>
-    <div class="modal-backdrop" id="queueModal" hidden><div class="modal-card queue-card" role="dialog" aria-modal="true"><div class="queue-spinner">♞</div><span class="eyebrow">ПОИСК СОПЕРНИКА</span><h2>Подбираем игрока</h2><p>Ищем соперника с подходящим временем партии.</p><button class="secondary-button full-button" id="cancelQueueBtn">Отменить поиск</button></div></div>
+    <div class="modal-backdrop" id="onlineTimeModal" hidden><div class="modal-card online-time-card" role="dialog" aria-modal="true"><button class="modal-close" data-close="onlineTimeModal">✕</button><span class="eyebrow">ОНЛАЙН · ВЫБОР ВРЕМЕНИ</span><h2>На сколько минут сыграем?</h2><p>Выбери точный контроль или разреши подобрать соперника с любым временем.</p><div class="online-time-grid"><button type="button" class="online-time-option" data-online-time="1">1 мин</button><button type="button" class="online-time-option" data-online-time="3">3 мин</button><button type="button" class="online-time-option" data-online-time="5">5 мин</button><button type="button" class="online-time-option selected" data-online-time="10">10 мин</button><button type="button" class="online-time-option" data-online-time="15">15 мин</button><button type="button" class="online-time-option" data-online-time="30">30 мин</button><button type="button" class="online-time-option online-any-time" data-online-time="any">⚡ Любое время</button></div><p class="online-time-note" id="onlineTimeNote">Ищем соперника, который выбрал 10 мин на партию.</p><button type="button" class="gold-button full-button" id="startOnlineSearchBtn">Найти соперника →</button></div></div>
+    <div class="modal-backdrop" id="queueModal" hidden><div class="modal-card queue-card" role="dialog" aria-modal="true"><div class="queue-spinner">♞</div><span class="eyebrow">ПОИСК СОПЕРНИКА</span><h2>Подбираем игрока</h2><p id="queueMessage">Ищем соперника с выбранным временем партии.</p><div class="queue-countdown" id="queueCountdown">03:00</div><small class="queue-deadline-note">Если за 3 минуты соперник не найдётся, поиск отменится автоматически.</small><button class="secondary-button full-button" id="cancelQueueBtn">Отменить поиск</button></div></div>
     <div class="modal-backdrop" id="playerModal" hidden><div class="modal-card player-modal-card" role="dialog" aria-modal="true"><button class="modal-close" data-close="playerModal">✕</button><div id="playerModalContent"></div></div></div>
     <div class="modal-backdrop" id="editProfileModal" hidden><div class="modal-card" role="dialog" aria-modal="true"><button class="modal-close" data-close="editProfileModal">✕</button><span class="eyebrow">ПЕРСОНАЛИЗАЦИЯ</span><h2>Имя игрока</h2><input id="editNameInput" class="form-input" maxlength="32" placeholder="Твоё имя"><button class="gold-button full-button" id="saveProfileBtn">Сохранить</button></div></div>
     <div class="modal-backdrop" id="exitGameModal" hidden>
@@ -273,6 +274,6 @@
       </div>
     </div>
   </main>
-  <script src="/assets/app.js?v=20"></script>
+  <script src="/assets/app.js?v=21"></script>
 </body>
 </html>

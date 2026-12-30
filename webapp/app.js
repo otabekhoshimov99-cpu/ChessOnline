@@ -27,7 +27,7 @@
   let me = null, gameState = null, socket = null, selectedSquare = null, pendingPromotion = [], inviteUrl = '';
   let arenaProgressCache = null;
   let hintQuota = null, hintBusy = false, activeHintMove = null;
-  let selectedLevel = 'medium', toastTimer = null, connecting = false, queuePoll = null, clockTicker = null;
+  let selectedLevel = 'medium', toastTimer = null, connecting = false, queuePoll = null, clockTicker = null, queueCountdownTimer = null, queueDeadline = 0, queueRun = 0, selectedOnlineTime = settings.time;
   // Prevent duplicate/stale clicks while a move is being confirmed by the server.
   let pendingMoveUci = '', pendingMoveTimeout = null;
   let currentScreen = 'home', replayData = null, currentReplayMatchId = null, replayColor = 'white';
@@ -732,24 +732,89 @@
     } catch (error) { showToast(error.message); setConnection(false, 'НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ'); clearGameUrl(); }
     finally { connecting = false; }
   }
-  async function startMatchmaking() {
-    if (connecting) return; showModal('queueModal'); connecting = true;
+  function openOnlineTimePicker() {
+    selectedOnlineTime = settings.time;
+    document.querySelectorAll('[data-online-time]').forEach(button => {
+      const value = button.dataset.onlineTime === 'any' ? null : Number(button.dataset.onlineTime);
+      button.classList.toggle('selected', value === selectedOnlineTime);
+    });
+    updateOnlineTimeDescription();
+    showModal('onlineTimeModal');
+  }
+  function updateOnlineTimeDescription() {
+    const note = $('onlineTimeNote');
+    if (!note) return;
+    note.textContent = selectedOnlineTime === null
+      ? '⚡ Поиск может завершиться быстрее: подойдёт соперник с любым временем. Время партии будет как у найденного игрока; если оба выбрали этот вариант — 10 минут.'
+      : `Ищем соперника, который выбрал ${selectedOnlineTime} мин на партию.`;
+  }
+  function stopQueueTimers() {
+    queueRun += 1;
+    if (queuePoll) { clearInterval(queuePoll); queuePoll = null; }
+    if (queueCountdownTimer) { clearInterval(queueCountdownTimer); queueCountdownTimer = null; }
+    queueDeadline = 0;
+  }
+  function renderQueueCountdown() {
+    if (!queueDeadline) return;
+    const remaining = Math.max(0, Math.ceil((queueDeadline - Date.now()) / 1000));
+    const minutes = Math.floor(remaining / 60);
+    const seconds = String(remaining % 60).padStart(2, '0');
+    $('queueCountdown').textContent = `${String(minutes).padStart(2, '0')}:${seconds}`;
+    if (remaining <= 0) timeoutMatchmaking(queueRun);
+  }
+  async function timeoutMatchmaking(run) {
+    if (run !== queueRun || !queueDeadline) return;
+    stopQueueTimers();
+    try { await api('/api/matchmaking', {method:'DELETE'}); } catch (_) {}
+    hideModal('queueModal');
+    showToast('Соперник не найден за 3 минуты. Поиск автоматически отменён.');
+  }
+  async function startMatchmaking(timeControl = settings.time) {
+    if (connecting) return;
+    stopQueueTimers();
+    const run = queueRun;
+    connecting = true;
+    $('queueMessage').textContent = timeControl === null
+      ? 'Ищем соперника с любым контролем времени.'
+      : `Ищем соперника на ${timeControl} мин.`;
+    $('queueCountdown').textContent = '03:00';
+    queueDeadline = Date.now() + 180000;
+    showModal('queueModal');
+    queueCountdownTimer = setInterval(() => renderQueueCountdown(), 250);
+    renderQueueCountdown();
     try {
-      const result = await api('/api/matchmaking',{method:'POST',body:JSON.stringify({time_control:settings.time})});
-      if (!result.waiting && result.game_id) { hideModal('queueModal'); openMatchedGame(result.game_id); return; }
+      const result = await api('/api/matchmaking', {method:'POST', body:JSON.stringify({time_control:timeControl})});
+      if (run !== queueRun) { try { await api('/api/matchmaking', {method:'DELETE'}); } catch (_) {} return; }
+      if (!result.waiting && result.game_id) {
+        stopQueueTimers(); hideModal('queueModal'); openMatchedGame(result.game_id); return;
+      }
+      let pollBusy = false;
       queuePoll = setInterval(async () => {
-        try { const status = await api('/api/matchmaking'); if (!status.waiting && status.game_id) { clearInterval(queuePoll); queuePoll = null; hideModal('queueModal'); openMatchedGame(status.game_id); } }
-        catch (e) { clearInterval(queuePoll); queuePoll = null; hideModal('queueModal'); showToast(e.message); }
+        if (run !== queueRun || pollBusy) return;
+        pollBusy = true;
+        try {
+          const status = await api('/api/matchmaking');
+          if (run !== queueRun) return;
+          if (status.game_id) {
+            stopQueueTimers(); hideModal('queueModal'); openMatchedGame(status.game_id);
+          } else if (status.expired || !status.waiting) {
+            stopQueueTimers(); hideModal('queueModal');
+            showToast('Время ожидания закончилось. Начни новый поиск соперника.');
+          }
+        } catch (error) {
+          if (run === queueRun) { stopQueueTimers(); hideModal('queueModal'); showToast(error.message); }
+        } finally { pollBusy = false; }
       }, 1800);
-    } catch (e) { hideModal('queueModal'); showToast(e.message); }
-    finally { connecting = false; }
+    } catch (error) {
+      if (run === queueRun) { stopQueueTimers(); hideModal('queueModal'); showToast(error.message); }
+    } finally { connecting = false; }
   }
   async function openMatchedGame(gameId) {
     try { const data = await api(`/api/games/${encodeURIComponent(gameId)}`); gameState = data.state; inviteUrl = data.state.invite_url || ''; openGameUrl(gameId); showGame(); renderState(gameState); refreshHintQuota(); connectSocket(gameId); }
     catch (e) { showToast(e.message); }
   }
   async function cancelMatchmaking() {
-    if (queuePoll) { clearInterval(queuePoll); queuePoll = null; }
+    stopQueueTimers();
     try { await api('/api/matchmaking',{method:'DELETE'}); } catch (_) {}
     hideModal('queueModal');
   }
@@ -1093,6 +1158,7 @@
   }
   function resultText(result, myColor) {
     if (result === '1/2-1/2') return 'Ничья';
+    if (result !== '1-0' && result !== '0-1') return 'Результат не определён';
     const iWon = myColor === 'white' ? result === '1-0' : result === '0-1';
     return iWon ? 'Победа!' : 'Поражение';
   }
@@ -1165,7 +1231,7 @@
     if (!state?.game_id || resultShownGameId === state.game_id) return;
     resultShownGameId = state.game_id;
     const outcome = resultText(state.result, state.my_color || 'white');
-    const kind = outcome === 'Победа!' ? 'win' : outcome === 'Поражение' ? 'loss' : 'draw';
+    const kind = outcome === 'Победа!' ? 'win' : outcome === 'Поражение' ? 'loss' : outcome === 'Ничья' ? 'draw' : 'unknown';
     const opponentColor = state.my_color === 'white' ? 'black' : 'white';
     const opponent = state.players?.[opponentColor]?.name || (['bot','arena'].includes(state.mode) ? 'Бот' : 'Соперник');
     let delta = 0, rating = me?.rating ?? 1200;
@@ -1175,11 +1241,11 @@
       delta = Number(match?.rating_delta || 0);
       if (profileData.profile) { me = profileData.profile; rating = me.rating; renderMe(profileData.achievements || []); }
     } catch (_) {}
-    const icon = kind === 'win' ? '♛' : kind === 'loss' ? '♞' : '½';
-    const title = kind === 'win' ? 'ПОБЕДА!' : kind === 'loss' ? 'ПОРАЖЕНИЕ' : 'НИЧЬЯ';
+    const icon = kind === 'win' ? '♛' : kind === 'loss' ? '♞' : kind === 'draw' ? '½' : '⚠';
+    const title = kind === 'win' ? 'ПОБЕДА!' : kind === 'loss' ? 'ПОРАЖЕНИЕ' : kind === 'draw' ? 'НИЧЬЯ' : 'ОШИБКА РЕЗУЛЬТАТА';
     const deltaMarkup = state.mode === 'arena' ? (kind === 'win' ? `<span class="rating-delta positive">+${delta} к общему рейтингу</span><span class="rating-after">Твой рейтинг: ${rating} Elo</span><span class="rating-neutral">${arenaLevelNames[state.level] || 'Уровень арены'} · значок в коллекции</span>` : '<span class="rating-neutral">За победу в Арене начисляются очки общего рейтинга.</span>') : state.mode === 'bot' ? '<span class="rating-neutral">Тренировочная партия</span>' : `<span class="rating-before">${rating - delta}</span><b class="rating-delta ${delta > 0 ? 'positive' : delta < 0 ? 'negative' : ''}">${delta > 0 ? '+' : ''}${delta}</b><span class="rating-after">${rating} Elo</span>`;
     $('resultContent').innerHTML = `
-      <div class="result-celebration ${kind}"><div class="result-sparkles" aria-hidden="true">✦　✧　✦</div><div class="result-emblem">${icon}</div><span class="eyebrow">CHESSONLINE · РЕЗУЛЬТАТ ПАРТИИ</span><h2>${title}</h2><p>${kind === 'win' ? 'Отличная игра! Ты одержал победу.' : kind === 'loss' ? 'Партия завершена. Каждый матч помогает стать сильнее.' : 'Соперники сыграли вничью.'}</p></div>
+      <div class="result-celebration ${kind}"><div class="result-sparkles" aria-hidden="true">✦　✧　✦</div><div class="result-emblem">${icon}</div><span class="eyebrow">CHESSONLINE · РЕЗУЛЬТАТ ПАРТИИ</span><h2>${title}</h2><p>${kind === 'win' ? 'Отличная игра! Ты одержал победу.' : kind === 'loss' ? 'Партия завершена. Каждый матч помогает стать сильнее.' : kind === 'draw' ? 'Соперники сыграли вничью.' : 'Сервер вернул неизвестный результат.'}</p></div>
       <div class="result-opponent">Соперник <strong>${escapeHtml(opponent)}</strong></div>
       <div class="result-rating-row">${deltaMarkup}</div>
       <div class="result-actions"><button type="button" class="gold-button full-button" id="resultRematchBtn">↻ Сыграть ещё</button><button type="button" class="secondary-button full-button" id="resultAnalysisBtn">♛ Анализ партии</button><button type="button" class="secondary-button full-button" id="resultReplayBtn">Посмотреть повтор</button><button type="button" class="text-action" id="resultHomeBtn">В главное меню</button></div>`;
@@ -1249,8 +1315,8 @@
   $('brandHome').addEventListener('click',()=>showScreen('home'));
   if (tg?.onEvent) tg.onEvent('backButtonClicked', requestLeaveGame);
   $('openModeSelectorBtn').addEventListener('click',()=>showModal('modeSelectorModal'));
-  $('heroPlayBtn').addEventListener('click',startMatchmaking);
-  $('homeOnlineBtn').addEventListener('click',startMatchmaking);
+  $('heroPlayBtn').addEventListener('click',openOnlineTimePicker);
+  $('homeOnlineBtn').addEventListener('click',openOnlineTimePicker);
   $('homeFriendBtn').addEventListener('click',()=>createGame('friend'));
   $('homeBotBtn').addEventListener('click',()=>showModal('difficultyModal'));
   $('homeArenaBtn').addEventListener('click',openArena);
@@ -1258,8 +1324,20 @@
   $('openBotBtn').addEventListener('click',()=>{hideModal('modeSelectorModal');showModal('difficultyModal');});
   document.querySelectorAll('.level-option').forEach(button=>button.addEventListener('click',()=>{selectedLevel=button.dataset.level;document.querySelectorAll('.level-option').forEach(x=>x.classList.toggle('selected',x===button));}));
   $('startBotBtn').addEventListener('click',()=>{hideModal('difficultyModal');createGame('bot',selectedLevel);});
-  $('playOnlineBtn').addEventListener('click',()=>{hideModal('modeSelectorModal');startMatchmaking();});
-  $('cancelQueueBtn').addEventListener('click',cancelMatchmaking);
+  $('playOnlineBtn').addEventListener('click',()=>{hideModal('modeSelectorModal');openOnlineTimePicker();});
+  $('cancelQueueBtn').addEventListener('click', () => cancelMatchmaking());
+  document.querySelectorAll('[data-online-time]').forEach(button => button.addEventListener('click', () => {
+    selectedOnlineTime = button.dataset.onlineTime === 'any' ? null : Number(button.dataset.onlineTime);
+    document.querySelectorAll('[data-online-time]').forEach(item => {
+      const value = item.dataset.onlineTime === 'any' ? null : Number(item.dataset.onlineTime);
+      item.classList.toggle('selected', value === selectedOnlineTime);
+    });
+    updateOnlineTimeDescription();
+  }));
+  $('startOnlineSearchBtn').addEventListener('click', () => {
+    hideModal('onlineTimeModal');
+    startMatchmaking(selectedOnlineTime);
+  });
   $('timePills').querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>{persistSetting('time',Number(button.dataset.time));}));
   $('backHomeBtn').addEventListener('click',requestLeaveGame);
   $('continueGameBtn').addEventListener('click',()=>{pendingExitTarget=null;hideModal('exitGameModal');});
